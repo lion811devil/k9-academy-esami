@@ -95,6 +95,18 @@ function archiveMatches(x){
 }
 const SMART_PAGE_SIZE=20;
 let smartArchiveIndex=0,smartExamIndex=0;
+let k9ManagementReady=false;
+function managedExamRows(mode){
+ return (examArchiveData||[]).filter(x=>mode==='archived'?x.k9Archived===true:!x.k9Archived&&(mode==='all'||(mode==='pending'?finalExamStatus(x).code==='waiting':finalExamStatus(x).code!=='waiting')));
+}
+async function setManagedExamArchived(id,archive){
+ if(profile?.role!=='super_admin'||!k9ManagementReady||!isUuid(id))return note('Funzione non disponibile.',true);
+ if(!confirm(archive?'Archiviare l’esame? Risposte, esiti, PDF e storico restano conservati.':'Ripristinare l’esame nell’elenco operativo?'))return;
+ const {error}=await sb.rpc('k9_manage_exam_archive',{p_assignment:id,p_archive:archive});
+ if(error)return note(error.message,true);
+ openExamCardId='';note(archive?'Esame archiviato. Fascicolo conservato.':'Esame ripristinato.');await loadExams();
+}
+window.setManagedExamArchived=setManagedExamArchived;
 function smartPage(rows,index){
  const pages=Math.max(1,Math.ceil(rows.length/SMART_PAGE_SIZE));
  const page=Math.max(0,Math.min(pages-1,index));
@@ -120,7 +132,7 @@ function renderArchive(reset=false){
   const theory=['submitted','expired'].includes(x.status)?`${x.score_percentage||0}%`:'—';
   const practice=x.practical_score!==null?`${x.practical_score}/50 · ${x.professional_score||0}/20`:'—';
   const payload=k9EncodeInline(JSON.stringify(x));
-  return `<tr onclick="openFinalResult('${payload}')"><td data-label="Corsista">${k9EscapeHtml(x.student_name||x.student_email||'—')}</td><td data-label="Disciplina">${k9EscapeHtml(labels[x.discipline]||x.discipline)}</td><td data-label="Stato"><span class="archive-pill ${x.status}">${x.status}</span></td><td data-label="Teoria" class="archive-score">${theory}</td><td data-label="Pratica">${practice}</td><td data-label="Data">${new Date(x.assigned_at).toLocaleString('it-IT')}</td><td data-label="Dettaglio"><button type="button" class="btn ghost" onclick="event.stopPropagation();openFinalResult('${payload}')">Apri</button></td></tr>`;
+  return `<tr onclick="openFinalResult('${payload}')"><td data-label="Corsista">${k9EscapeHtml(x.student_name||x.student_email||'—')}</td><td data-label="Disciplina">${k9EscapeHtml(labels[x.discipline]||x.discipline)}</td><td data-label="Stato"><span class="archive-pill ${x.status}">${x.status}${x.k9Archived?' · archiviato':''}</span></td><td data-label="Teoria" class="archive-score">${theory}</td><td data-label="Pratica">${practice}</td><td data-label="Data">${new Date(x.assigned_at).toLocaleString('it-IT')}</td><td data-label="Dettaglio"><button type="button" class="btn ghost" onclick="event.stopPropagation();openFinalResult('${payload}')">Apri</button></td></tr>`;
  }).join(''):'<tr><td colspan="7"><div class="empty-state">Nessun esame corrisponde ai filtri.</div></td></tr>';
 }
 function setupArchiveFilters(){
@@ -252,8 +264,9 @@ function openExamFromDocument(assignmentId){
 
  setTimeout(()=>{
    const safeCardId=id.replace(/[^a-zA-Z0-9_-]/g,'');
-   const filter=$('smartExamFilter');if(filter)filter.value='all';
-   smartExamIndex=Math.floor(Math.max(0,examArchiveData.findIndex(row=>String(row.id)===id))/SMART_PAGE_SIZE);
+   const mode=x.k9Archived?'archived':'all';
+   const filter=$('smartExamFilter');if(filter)filter.value=mode;
+   smartExamIndex=Math.floor(Math.max(0,managedExamRows(mode).findIndex(row=>String(row.id)===id))/SMART_PAGE_SIZE);
    openExamCardId=safeCardId;
    renderSmartExamCards();
 
@@ -670,6 +683,19 @@ async function loadExams(){
  try{data=await fetchAllRows('exam_overview','*',q=>q.order('assigned_at',{ascending:false}))}
  catch(error){return note(error.message,true)}
  examArchiveData=data||[];
+ k9ManagementReady=false;
+ try{
+  const flags=[];
+  for(let offset=0;;offset+=200){
+   const {data:page,error}=await sb.rpc('k9_manage_exam_flags').order('assignment_id',{ascending:true}).range(offset,offset+199);
+   if(error)throw error;
+   if(!Array.isArray(page))throw new Error('Risposta gestione non valida');
+   flags.push(...page);if(page.length<200)break;
+  }
+  const byId=new Map(flags.map(f=>[String(f.assignment_id),f]));
+  examArchiveData=examArchiveData.map(x=>({...x,k9Archived:byId.get(String(x.id))?.archived===true,k9HasDocs:byId.get(String(x.id))?.has_documents}));
+  k9ManagementReady=true;
+ }catch(e){console.warn('Gestione archivio 2.3.2 non disponibile:',e.message);}
  setupArchiveFilters();renderArchive();refreshDocumentSelector();setupDocumentControls();renderAnalytics();
  if($('documentsCard')?.classList.contains('active-page'))loadDocumentArchive(true);
  renderSmartExamCards();
@@ -679,7 +705,7 @@ function renderSmartExamCards(){
  const filter=$('smartExamFilter');
  if(filter&&!filter.dataset.smartReady){filter.dataset.smartReady='1';filter.onchange=()=>{smartExamIndex=0;openExamCardId='';renderSmartExamCards()};}
  const mode=filter?.value||'all';
- const data=(examArchiveData||[]).filter(x=>mode==='all'||(mode==='pending'?finalExamStatus(x).code==='waiting':finalExamStatus(x).code!=='waiting'));
+ const data=managedExamRows(mode);
  const p=smartPage(data,smartExamIndex);smartExamIndex=p.page;
  smartPager('smartExam',p,i=>{smartExamIndex=i;openExamCardId='';renderSmartExamCards()});
  if(!data.length){box.innerHTML='<div class="empty-state">Nessun esame presente.</div>';openExamCardId='';return}
@@ -716,7 +742,7 @@ function renderSmartExamCards(){
    return `<div class="exam-fold ${isOpen?'exam-card-open':''}" data-assignment-id="${x.id}" data-card-id="${safeCardId}">
      <div class="exam-fold-summary">
        <div class="exam-fold-main"><span class="exam-fold-name">${k9EscapeHtml(x.student_name||x.student_email||'Corsista')}</span><span class="exam-fold-sub"><b>${labels[x.discipline]||x.discipline}</b><span>·</span><span>${theoryDone?theoryValue:'Teoria da svolgere'}</span></span></div>
-       <span class="result-state ${statusClass} exam-fold-summary-status">${status.label}</span>
+       <span class="result-state ${statusClass} exam-fold-summary-status">${status.label}${x.k9Archived?' · ARCHIVIATO':''}</span>
        <button type="button" class="btn ghost exam-open-btn" aria-expanded="${isOpen?'true':'false'}" data-card-id="${safeCardId}">${isOpen?'Chiudi scheda':'Apri scheda'}</button>
      </div>
      ${isOpen?`<div class="exam-fold-body">
@@ -728,7 +754,7 @@ function renderSmartExamCards(){
          <div class="exam-fold-field"><span>Disciplina</span><b>${labels[x.discipline]||x.discipline}</b></div>
          <div class="exam-fold-field"><span>Assegnato il</span><b>${when}</b></div>
        </div>
-       <div class="exam-fold-actions">${practiceAction}<button type="button" class="btn ghost" onclick="openFinalResult('${payload}')">Dettaglio esito</button><button type="button" class="btn ghost" onclick="openExamAudit('${x.id}')">Registro audit</button>${profile?.role==='super_admin'&&x.status==='in_progress'?`<button class="btn ghost" onclick="k9ReleaseSession('${x.id}')">Sblocca accesso prova</button>`:''}${profile?.role==='super_admin'&&['idoneo','non_idoneo'].includes(x.practical_outcome)?`<button class="btn ghost" onclick="k9ReopenPractice('${x.id}')">Riapri valutazione</button>`:''}${profile?.role==='super_admin'?`<button type="button" class="btn danger delete-exam" data-id="${x.id}">Elimina esame</button>`:''}</div>
+       <div class="exam-fold-actions">${practiceAction}<button type="button" class="btn ghost" onclick="openFinalResult('${payload}')">Dettaglio esito</button><button type="button" class="btn ghost" onclick="openExamAudit('${x.id}')">Registro audit</button>${profile?.role==='super_admin'&&x.status==='in_progress'?`<button class="btn ghost" onclick="k9ReleaseSession('${x.id}')">Sblocca accesso prova</button>`:''}${profile?.role==='super_admin'&&['idoneo','non_idoneo'].includes(x.practical_outcome)?`<button class="btn ghost" onclick="k9ReopenPractice('${x.id}')">Riapri valutazione</button>`:''}${profile?.role==='super_admin'&&k9ManagementReady&&(['submitted','expired','cancelled'].includes(x.status)||x.k9Archived)?`<button type="button" class="btn ghost" onclick="setManagedExamArchived('${x.id}',${!x.k9Archived})">${x.k9Archived?'Ripristina esame':'Archivia esame'}</button>`:''}${profile?.role==='super_admin'&&x.k9HasDocs!==true?`<button type="button" class="btn danger delete-exam" data-id="${x.id}">Elimina esame</button>`:''}${x.k9HasDocs===true?'<p class="meta">Fascicolo con documenti emessi: conserva i PDF; usa Archivia. La revoca non cancella il registro.</p>':''}</div>
      </div>`:''}
    </div>`;
  }).join('');
@@ -767,7 +793,7 @@ async function deleteManagedExam(id){
    if(openExamCardId===String(id).replace(/[^a-zA-Z0-9_-]/g,''))openExamCardId='';
    note(`Esame di ${student} eliminato definitivamente.`);
    await refreshAll(true);
- }catch(e){note(e.message,true)}
+ }catch(e){note(/Esame con documenti emessi/i.test(e.message)?'Esame protetto: usa Archivia esame; il fascicolo e i PDF restano disponibili.':e.message,true)}
 }
 $('refreshExams').onclick=async()=>{const b=$('refreshExams');if(b.disabled)return;b.disabled=true;try{if(can('assign_evaluator'))await loadExaminers();await loadExams()}finally{b.disabled=false}};
 

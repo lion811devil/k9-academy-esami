@@ -521,11 +521,18 @@ async function setSessionArchived(sessionId,archive,title){
 }
 window.setSessionArchived=setSessionArchived;
 
+let k9SessionRows=[];
+function k9UpdateSelectedSession(){
+ const row=k9SessionRows.find(x=>String(x.id)===$('sessionDeleteSelect')?.value);
+ const a=$('archiveSelectedSession'),t=$('deleteTestSession');
+ if(a){a.disabled=!row||!can('sessions_manage');a.textContent=row?.archived_at?'Ripristina sessione selezionata':'Archivia sessione selezionata';}
+ if(t){t.classList.toggle('hidden',profile?.role!=='super_admin');t.disabled=!row||profile?.role!=='super_admin';}
+}
 async function loadSessions(){
  let data;
  try{data=await fetchAllRows('exam_session_overview','*',q=>q.order('created_at',{ascending:false}))}
  catch(error){return note(error.message,true)}
- const rows=data||[],active=rows.filter(x=>x.active&&!x.archived_at&&isUuid(x.id));
+ const rows=data||[];k9SessionRows=rows;const active=rows.filter(x=>x.active&&!x.archived_at&&isUuid(x.id));
  if(lastSessionCreatedId&&active.some(x=>x.id===lastSessionCreatedId))lastSessionCreatedId=null;
  const ds=$('sessionDeleteSelect');
  if(ds){
@@ -542,7 +549,8 @@ async function loadSessions(){
     : '<span class="meta">—</span>';
    return `<tr data-session-id="${x.id}" class="${archived?'archived-session-row':''}"><td data-label="Corso">${k9EscapeHtml(x.title)}</td><td data-label="Codice"><b>${k9EscapeHtml(x.common_username)}</b></td><td data-label="Disciplina">${labels[x.discipline]}</td><td data-label="Corsisti">${x.active_candidate_count}/${x.candidate_count}</td><td data-label="Stato"><span class="badge">${archived?'Archiviata':(x.active?'Attiva':'Disattivata')}</span></td><td data-label="Azioni">${action}</td></tr>`
  }).join(''):'<tr><td colspan="6"><div class="empty-state">'+(showArchived?'Nessun corso preparato.':'Nessun corso attivo. Attiva “Mostra archiviate” per vedere lo storico.')+'</div></td></tr>';
- $('sessionRows').querySelectorAll('tr[data-session-id]').forEach(row=>row.onclick=()=>{if(ds){ds.value=row.dataset.sessionId;row.parentElement.querySelectorAll('tr').forEach(r=>r.classList.toggle('selected-card',r===row))}});
+ if(ds)ds.onchange=k9UpdateSelectedSession;k9UpdateSelectedSession();
+ $('sessionRows').querySelectorAll('tr[data-session-id]').forEach(row=>row.onclick=()=>{if(ds){ds.value=row.dataset.sessionId;k9UpdateSelectedSession();row.parentElement.querySelectorAll('tr').forEach(r=>r.classList.toggle('selected-card',r===row))}});
  $('sessionRows').querySelectorAll('[data-session-action]').forEach(btn=>btn.onclick=e=>{e.stopPropagation();setSessionArchived(btn.dataset.id,btn.dataset.sessionAction==='archive',btn.dataset.title)});
 }
 if($('showArchivedSessions'))$('showArchivedSessions').onchange=()=>loadSessions();
@@ -559,6 +567,21 @@ $('saveAllSettings').onclick=async()=>{
 };
 $('resetAppSettings').onclick=()=>{appSettings={...defaultAppSettings};applyAppSettings(appSettings);fillAppSettingsForm();note('Grafica predefinita ripristinata in anteprima. Premi Salva per renderla definitiva.')};
 $('refreshSessions').onclick=()=>refreshAll(false);
+$('archiveSelectedSession').onclick=()=>{const x=k9SessionRows.find(r=>String(r.id)===$('sessionDeleteSelect').value);if(x)setSessionArchived(x.id,!x.archived_at,x.title)};
+$('deleteTestSession').onclick=async()=>{
+ if(profile?.role!=='super_admin')return note('Riservato al Super Amministratore.',true);
+ const x=k9SessionRows.find(r=>String(r.id)===$('sessionDeleteSelect').value);if(!x||!isUuid(x.id))return;
+ const btn=$('deleteTestSession');btn.disabled=true;
+ try{
+  const {data:preview,error:pe}=await sb.rpc('k9_manage_delete_test_course',{p_session:x.id,p_confirmation:null,p_expected:null});if(pe)throw pe;
+  if(!preview?.can_delete)throw new Error(preview?.reason||'Corso non eliminabile.');
+  if(!confirm(`Eliminare il corso di prova “${x.title}”?\n\nProve collegate: ${preview.exams}. Saranno rimosse le prove e le valutazioni, ma non gli account dei corsisti. Registro audit conservato.\nUsa questa funzione solo per collaudi, mai per corsi ufficiali.`))return;
+  const answer=prompt('SECONDA CONFERMA: digita ELIMINA TEST per dichiarare che il corso è esclusivamente di prova.');if(answer!=='ELIMINA TEST')return;
+  const {data,error}=await sb.rpc('k9_manage_delete_test_course',{p_session:x.id,p_confirmation:answer,p_expected:preview.assignment_ids});if(error)throw error;
+  if(data?.deleted!==true)throw new Error(data?.reason||'Eliminazione non confermata.');
+  note('Corso di prova eliminato. Account e registro audit conservati.');await refreshAll(true);
+ }catch(e){note(e.message,true)}finally{k9UpdateSelectedSession()}
+};
 $('deleteSelectedSession').onclick=async()=>{
  try{
   if(!requirePermission('sessions_manage','Gestione corsi non abilitata per questo ruolo.'))return;
@@ -569,7 +592,7 @@ $('deleteSelectedSession').onclick=async()=>{
   const result=await invokeAccessManager({action:'delete_session',session_id:sessionId});
   note("Corso eliminato. Gli account personali dei Corsisti sono stati conservati.");
   await refreshAll(true);
- }catch(e){note(e.message,true)}
+ }catch(e){note(/Corso con prove iniziate/i.test(e.message)?'Corso con storico: usa Archivia sessione oppure Elimina corso di prova se è un collaudo senza documenti.':e.message,true)}
  finally{if($('sessionDeleteSelect')?.value)$('deleteSelectedSession').disabled=false}
 };
 function openFilePickerInput(input){
@@ -600,5 +623,5 @@ setupProfilePhotoEvents();
 // Lo swipe tra le schermate è disattivato: ogni cambio pagina avviene solo tramite un comando esplicito.
 
 $('refreshDashboard').onclick=()=>refreshAll(false);setupAutomationEvents();showLoginMode('student');setLoginBusy(false);
-if('serviceWorker' in navigator){window.addEventListener('load',()=>navigator.serviceWorker.register('./service-worker.js?v=23100',{updateViaCache:'none'}).then(r=>r.update()).catch(e=>console.warn('Service worker:',e)))}
+if('serviceWorker' in navigator){window.addEventListener('load',()=>navigator.serviceWorker.register('./service-worker.js?v=23200',{updateViaCache:'none'}).then(r=>r.update()).catch(e=>console.warn('Service worker:',e)))}
 boot();
