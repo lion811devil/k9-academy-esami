@@ -76,7 +76,17 @@ async function ensureSupabase(){
 }
 function normalizeSessionUsername(v){return v.trim().toLowerCase().replace(/[^a-z0-9_-]/g,'')}
 async function sha256Hex(v){const h=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(v));return [...new Uint8Array(h)].map(b=>b.toString(16).padStart(2,'0')).join('')}
-function showLoginMode(m){const s=m==='student';$('studentLoginBox').classList.toggle('hidden',!s);$('staffLoginBox').classList.toggle('hidden',s);$('studentLoginTab').className='btn '+(s?'primary':'ghost');$('staffLoginTab').className='btn '+(s?'ghost':'primary')}
+function clearLoginPasswords(){for(const id of ['candidatePassword','password']){const el=$(id);if(el)el.value=''}}
+function showLoginMode(m){
+ const s=K9_CANDIDATE_BROWSER_MODE||m==='student';
+ $('studentLoginBox').classList.toggle('hidden',!s);$('staffLoginBox').classList.toggle('hidden',s);
+ $('studentLoginTab').className='btn '+(s?'primary':'ghost');$('staffLoginTab').className='btn '+(s?'ghost':'primary');
+ if(K9_CANDIDATE_BROWSER_MODE){$('staffLoginTab').classList.add('hidden');$('studentLoginTab').classList.add('hidden');}
+ for(const id of ['sessionUsername','candidatePassword'])$(id).disabled=!s;
+ for(const id of ['email','password'])$(id).disabled=s;
+ $(s?'password':'candidatePassword').value='';
+}
+function setLoginBusy(busy){for(const id of ['studentLoginTab','staffLoginTab','candidateLoginBtn','loginBtn'])$(id).disabled=busy;}
 function nowStamp(){return new Date().toLocaleTimeString('it-IT',{hour:'2-digit',minute:'2-digit'})}
 function disciplineCode(d){return({dogsitter:'DS',mantrailing:'MT',hrdd:'HRDD',detection:'DET'}[d]||'K9')}
 function dateCode(){const d=new Date();return String(d.getFullYear()).slice(-2)+String(d.getMonth()+1).padStart(2,'0')+String(d.getDate()).padStart(2,'0')}
@@ -280,7 +290,7 @@ function restoreUiDraft(){try{localStorage.removeItem(K9_DRAFT_KEY)}catch(_){}}
 function clearUiDraftFields(){restoreUiDraft()}
 restoreUiDraft();
 function clearPrivateLocalState(){try{for(const k of Object.keys(localStorage)){if(k===K9_DRAFT_KEY||k===K9_PAGE_KEY||k===K9_EXAM_POS_KEY||k.startsWith('k9_exam_retry_declined_'))localStorage.removeItem(k)}}catch(_){}}
-async function logoutSafely(){clearInterval(tick);clearInterval(autoRefreshTimer);clearPrivateLocalState();try{if(sb)await sb.auth.signOut({scope:'local'})}finally{location.reload()}}
+async function logoutSafely(){clearLoginPasswords();clearInterval(tick);clearInterval(autoRefreshTimer);clearPrivateLocalState();try{if(sb)await sb.auth.signOut({scope:'local'})}finally{location.reload()}}
 
 
 function pageSlug(value){
@@ -669,12 +679,12 @@ function renderPracticalNavigation(ordered){
  if(quick){
    const firstByTitle=(titles)=>ordered.find(p=>titles.includes(p.dataset.pageTitle));
    const items=[
-     ['⌂','Home',firstByTitle(['Dashboard','Area personale'])],
+     ['⌂','Home',firstByTitle(['Dashboard'])||firstByTitle(['Area personale'])],
      ['✓','Esame',firstByTitle(['Esami e valutazioni'])],
      ['♟','Corsista',firstByTitle(['Corsisti','Gestione utenti'])],
      ['☰','Menu',null]
    ];
-   quick.innerHTML=items.map(([icon,label,p],i)=>`<button type="button" class="mobile-quick-btn" ${p?`data-target="${p.dataset.pageId}"`:''} data-quick="${i}">
+   quick.innerHTML=items.map(([icon,label,p],i)=>`<button type="button" class="mobile-quick-btn" ${p?`data-target="${p.dataset.pageId}"`:''} data-quick="${i}" ${!p&&i!==3?'hidden disabled':''}>
      <span class="quick-icon">${icon}</span><span>${label}</span></button>`).join('');
    quick.querySelectorAll('[data-target]').forEach(b=>b.onclick=()=>showAppPage(b.dataset.target));
    const menuBtn=quick.querySelector('[data-quick="3"]');if(menuBtn)menuBtn.onclick=()=>$('pageMenuOverlay')?.classList.add('open');
@@ -721,13 +731,13 @@ function showAppPage(pageId,scrollTop=true){
  if(prevBtn){
    prevBtn.hidden=!prevPage;
    prevBtn.disabled=!prevPage;
-   prevBtn.textContent=prevPage?`← ${prevPage.textContent.trim()}`:'← Precedente';
+   prevBtn.textContent='←';prevBtn.title=prevPage?.textContent.trim()||'';
    prevBtn.setAttribute('aria-label',prevPage?`Vai a ${prevPage.textContent.trim()}`:'Nessuna pagina precedente');
  }
  if(nextBtn){
    nextBtn.hidden=!nextPage;
    nextBtn.disabled=!nextPage;
-   nextBtn.textContent=nextPage?`${nextPage.textContent.trim()} →`:'Successiva →';
+   nextBtn.textContent='→';nextBtn.title=nextPage?.textContent.trim()||'';
    nextBtn.setAttribute('aria-label',nextPage?`Vai a ${nextPage.textContent.trim()}`:'Nessuna pagina successiva');
  }
  if(scrollTop)window.scrollTo({top:$('topWorkspace')?.offsetTop||0,behavior:'auto'});
@@ -831,13 +841,15 @@ function applyCandidateBrowserMode(){
  }
 }
 applyCandidateBrowserMode();
-$('candidateLoginBtn').onclick=async()=>{
-  if(!await ensureSupabase())return note('Connessione al servizio non disponibile. Contatta l’amministratore.',true);
+$('studentLoginForm').onsubmit=async(event)=>{
+  event.preventDefault();
+  if($('candidateLoginBtn').disabled||$('sessionUsername').disabled)return;
   const username=$('sessionUsername').value.trim();
   const password=$('candidatePassword').value;
   if(!username||!password)return note('Inserisci username e password.',true);
   try{
-    $('candidateLoginBtn').disabled=true;
+    setLoginBusy(true);
+    if(!await ensureSupabase())return note('Connessione al servizio non disponibile. Contatta l’amministratore.',true);
     const{data,error}=await sb.functions.invoke('manage-exam-access',{
       body:{action:'candidate_login',common_username:username,password}
     });
@@ -846,19 +858,21 @@ $('candidateLoginBtn').onclick=async()=>{
     const{error:loginError}=await sb.auth.setSession({access_token:data.access_token,refresh_token:data.refresh_token});
     if(loginError)throw loginError;
     $('sessionUsername').value='';
-    $('candidatePassword').value='';
+    clearLoginPasswords();
     await boot();
   }catch(e){
     note('Credenziali non valide o sessione non disponibile.',true);
   }finally{
-    $('candidateLoginBtn').disabled=false;
+    setLoginBusy(false);
   }
 };
-$('loginBtn').onclick=async()=>{
+$('staffLoginForm').onsubmit=async(event)=>{
+ event.preventDefault();
  const btn=$('loginBtn');
- if(btn?.disabled)return;
+ if(btn?.disabled||$('email').disabled)return;
  try{
-  if(btn){btn.disabled=true;btn.textContent='Accesso in corso…'}
+  setLoginBusy(true);
+  if(btn)btn.textContent='Accesso in corso…';
   note('Accesso in corso…');
   if(!await ensureSupabase())throw new Error('Connessione al servizio non disponibile.');
   const email=String($('email')?.value||'').trim();
@@ -868,17 +882,19 @@ $('loginBtn').onclick=async()=>{
   const timeoutPromise=new Promise((_,reject)=>setTimeout(()=>reject(new Error('Il servizio di accesso non risponde. Riprova tra qualche secondo.')),15000));
   const{error}=await Promise.race([authPromise,timeoutPromise]);
   if(error)throw error;
+  clearLoginPasswords();
   note('Accesso riuscito. Caricamento profilo…');
   await boot();
  }catch(e){
   console.error('Accesso amministrativo non riuscito:',e);
   note(e?.message||'Accesso non riuscito.',true);
  }finally{
-  if(btn){btn.disabled=false;btn.textContent='Accedi'}
+  setLoginBusy(false);
+  if(btn)btn.textContent='Accedi';
  }
 };$('logoutBtn').onclick=logoutSafely;
 
-const defaultAppSettings={app_name:'K9 Academy',app_subtitle:'Dogsitter · Mantrailing · HRDD · Detection',organization_name:'K9 Academy',logo_url:'',footer_text:'K9 Academy — Piattaforma esami · Release 2.2.11',student_help_text:'Usa le credenziali fornite dal Super Amministratore.',primary_color:'#5b21b6',header_color:'#35106f',background_color:'#f5f3f8',card_color:'#ffffff',theme:'light',density:'comfortable',corners:'rounded',max_width:1150,show_result:true,immediate_feedback:true,show_explanation:true,confirm_submit:true,timer_warning_minutes:5,teacher_can_assign:true,allow_mistap_report:true,doc_issuer_name:'K9 Academy',doc_issue_place:'',doc_signer_name:'',doc_signer_role:'',icon_192_url:'',icon_512_url:'',branding_bucket:'branding',logo_path:''};
+const defaultAppSettings={app_name:'K9 Academy',app_subtitle:'Dogsitter · Mantrailing · HRDD · Detection',organization_name:'K9 Academy',logo_url:'',footer_text:'K9 Academy — Piattaforma esami · Release 2.3.1',student_help_text:'Usa le credenziali fornite dal Super Amministratore.',primary_color:'#5b21b6',header_color:'#35106f',background_color:'#f5f3f8',card_color:'#ffffff',theme:'light',density:'comfortable',corners:'rounded',max_width:1150,show_result:true,immediate_feedback:true,show_explanation:true,confirm_submit:true,timer_warning_minutes:5,teacher_can_assign:true,allow_mistap_report:true,doc_issuer_name:'K9 Academy',doc_issue_place:'',doc_signer_name:'',doc_signer_role:'',icon_192_url:'',icon_512_url:'',branding_bucket:'branding',logo_path:''};
 function bool(v){return v===true||v==='true'}
 
 let brandingObjectUrls={logo:'',icon:''},dynamicManifestUrl='',officialLogoBlobUrl='';
@@ -1288,6 +1304,7 @@ async function boot(){
  }
  user=u;['studentPanel','staffPanel','adminPanel'].forEach(x=>$(x).classList.add('hidden'));
  if(!u){document.body.classList.remove('student-mode');applyRoleVisual('');$('authCard').classList.remove('hidden');$('logoutBtn').classList.add('hidden');$('ownProfilePhotoBtn').classList.add('hidden');renderAvatarBox($('systemProfileAvatarBox'),'Utente','');$('who').textContent='Non autenticato';$('role').textContent='';$('systemStatusDetails')?.removeAttribute('open');note('');return}
+ clearLoginPasswords();
  $('authCard').classList.add('hidden');$('logoutBtn').classList.remove('hidden');$('ownProfilePhotoBtn').classList.remove('hidden');
  const{data,error}=await sb.from('profiles').select('*').eq('id',u.id).single();
  if(error)return note(error.message,true);
@@ -1661,6 +1678,17 @@ async function setEvaluator(assignmentId,evaluatorId,event=null){
 
 
 
+let smartPdfPromise=null;
+function ensureSmartPdf(){
+ if(window.jspdf?.jsPDF)return Promise.resolve();
+ if(smartPdfPromise)return smartPdfPromise;
+ smartPdfPromise=new Promise((resolve,reject)=>{
+  const script=document.createElement('script');script.src='https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js';script.async=true;
+  const fail=()=>{script.remove();reject(new Error('Modulo PDF non disponibile. Verifica la connessione e riprova.'))};
+  script.onload=()=>window.jspdf?.jsPDF?resolve():fail();script.onerror=fail;document.head.appendChild(script);
+ }).catch(e=>{smartPdfPromise=null;throw e});
+ return smartPdfPromise;
+}
 function pdfSafe(value){
  return String(value??'')
   .replace(/[‘’]/g,"'").replace(/[“”]/g,'"')
@@ -2052,7 +2080,7 @@ function updateDocumentEligibility(){
 }
 async function generateExamReportPdf(x){
  if(!requirePermission('generate_report','Generazione verbale non abilitata per questo ruolo.'))return;
- if(!window.jspdf?.jsPDF)throw new Error('Modulo PDF non disponibile. Ricarica la pagina.');
+ await ensureSmartPdf();
  let theoryDetail=null;
  try{theoryDetail=await fetchCandidateExamReportData(x)}catch(e){console.warn('Riepilogo tentativi teoria non disponibile:',e)}
  const firstAttemptErrors=Number(theoryDetail?.initial_error_count??0);
@@ -2227,7 +2255,7 @@ async function fetchCandidateExamReportData(x){
 // RELEASE 1.83 — report professionale rifinito + composizione casuale/diversificata delle prove
 async function generateCandidateExamReportPdf(x){
  if(!requirePermission('generate_report','Generazione report completo non abilitata per questo ruolo.'))return;
- if(!window.jspdf?.jsPDF)throw new Error('Modulo PDF non disponibile. Ricarica la pagina.');
+ await ensureSmartPdf();
  const detail=await fetchCandidateExamReportData(x);
  const {jsPDF}=window.jspdf;
  const doc=new jsPDF({unit:'mm',format:'a4'});
@@ -2481,7 +2509,7 @@ async function generateCandidateExamReportPdf(x){
 async function generateCertificatePdf(x){
  if(!requirePermission('generate_certificate','Generazione attestato non abilitata per questo ruolo.'))return;
  if(!certificateEligible(x))throw new Error('Attestato non disponibile per questo esame.');
- if(!window.jspdf?.jsPDF)throw new Error('Modulo PDF non disponibile. Ricarica la pagina.');
+ await ensureSmartPdf();
  const {jsPDF}=window.jspdf;
  const doc=new jsPDF({unit:'mm',format:'a4',orientation:'landscape'});
  const code=documentCode(x,'certificate');
@@ -2679,9 +2707,28 @@ function archiveMatches(x){
  if(q){const hay=[x.student_name,x.student_email,x.discipline,labels[x.discipline],x.evaluator_name,x.evaluator_email].filter(Boolean).join(' ').toLowerCase();if(!hay.includes(q))return false}
  return true;
 }
-function renderArchive(){
- const rows=(examArchiveData||[]).filter(archiveMatches);
- if($('archiveCount'))$('archiveCount').textContent=rows.length+' '+(rows.length===1?'esame':'esami');
+const SMART_PAGE_SIZE=20;
+let smartArchiveIndex=0,smartExamIndex=0;
+function smartPage(rows,index){
+ const pages=Math.max(1,Math.ceil(rows.length/SMART_PAGE_SIZE));
+ const page=Math.max(0,Math.min(pages-1,index));
+ return {page,pages,rows:rows.slice(page*SMART_PAGE_SIZE,(page+1)*SMART_PAGE_SIZE),total:rows.length};
+}
+function smartPager(prefix,p,onMove){
+ const wrap=$(prefix+'Pager'),prev=$(prefix+'Prev'),next=$(prefix+'Next'),label=$(prefix+'Page');
+ if(!wrap||!prev||!next||!label)return;
+ wrap.hidden=p.pages<=1;prev.disabled=p.page===0;next.disabled=p.page>=p.pages-1;
+ prev.setAttribute('aria-label','Pagina precedente');next.setAttribute('aria-label','Pagina successiva');
+ label.textContent=`${p.page+1} / ${p.pages} · ${p.total} esami`;
+ prev.onclick=()=>onMove(p.page-1);next.onclick=()=>onMove(p.page+1);
+}
+function renderArchive(reset=false){
+ if(reset===true)smartArchiveIndex=0;
+ const all=(examArchiveData||[]).filter(archiveMatches);
+ const p=smartPage(all,smartArchiveIndex);smartArchiveIndex=p.page;
+ const rows=p.rows;
+ smartPager('smartArchive',p,i=>{smartArchiveIndex=i;renderArchive()});
+ if($('archiveCount'))$('archiveCount').textContent=all.length+' '+(all.length===1?'esame':'esami');
  if(!$('archiveRows'))return;
  $('archiveRows').innerHTML=rows.length?rows.map(x=>{
   const theory=['submitted','expired'].includes(x.status)?`${x.score_percentage||0}%`:'—';
@@ -2695,7 +2742,7 @@ function setupArchiveFilters(){
    const el=$(id);
    if(!el||el.dataset.archiveReady==='1')return;
    el.dataset.archiveReady='1';
-   el.addEventListener('change',renderArchive);
+   el.addEventListener('change',()=>renderArchive(true));
  });
 
  const search=$('archiveSearch');
@@ -2705,17 +2752,17 @@ function setupArchiveFilters(){
    search.addEventListener('keydown',e=>{
      if(e.key==='Enter'){
        e.preventDefault();
-       renderArchive();
+       renderArchive(true);
        search.blur();
      }
    });
    // Mantiene anche il filtro immediato mentre si scrive.
-   search.addEventListener('input',renderArchive);
+   search.addEventListener('input',()=>renderArchive(true));
  }
  if(searchBtn&&searchBtn.dataset.archiveReady!=='1'){
    searchBtn.dataset.archiveReady='1';
    searchBtn.onclick=()=>{
-     renderArchive();
+     renderArchive(true);
      search?.blur();
      const count=$('archiveCount')?.textContent||'';
      showGlobalMessage(count||'Ricerca completata.',false,'Storico esami');
@@ -2729,7 +2776,7 @@ function setupArchiveFilters(){
      $('archiveDiscipline').value='';
      $('archiveStatus').value='';
      $('archiveOutcome').value='';
-     renderArchive();
+     renderArchive(true);
      showGlobalMessage('Filtri azzerati.',false,'Storico esami');
    };
  }
@@ -2819,10 +2866,10 @@ function openExamFromDocument(assignmentId){
 
  setTimeout(()=>{
    const safeCardId=id.replace(/[^a-zA-Z0-9_-]/g,'');
+   const filter=$('smartExamFilter');if(filter)filter.value='all';
+   smartExamIndex=Math.floor(Math.max(0,examArchiveData.findIndex(row=>String(row.id)===id))/SMART_PAGE_SIZE);
    openExamCardId=safeCardId;
-
-   // Funzione reale usata dalla pagina esami.
-   applyOpenExamCardState();
+   renderSmartExamCards();
 
    // La scheda reale usa data-assignment-id / data-card-id.
    const escapedId=(window.CSS&&CSS.escape)?CSS.escape(id):id.replace(/"/g,'\\"');
@@ -3140,7 +3187,8 @@ window.openExamCard=function(event,id){
  if(now-examCardTapLock<300)return false;
  examCardTapLock=now;
  openExamCardId=(openExamCardId===id)?'':id;
- applyOpenExamCardState();
+ renderSmartExamCards();
+ const focusBtn=[...($('examCards')?.querySelectorAll('.exam-open-btn')||[])].find(b=>b.dataset.cardId===id);focusBtn?.focus({preventScroll:true});
  return false;
 };
 function applyOpenExamCardState(){
@@ -3236,10 +3284,20 @@ async function loadExams(){
  try{data=await fetchAllRows('exam_overview','*',q=>q.order('assigned_at',{ascending:false}))}
  catch(error){return note(error.message,true)}
  examArchiveData=data||[];
- setupArchiveFilters();renderArchive();refreshDocumentSelector();setupDocumentControls();renderAnalytics();loadDocumentArchive(true);
+ setupArchiveFilters();renderArchive();refreshDocumentSelector();setupDocumentControls();renderAnalytics();
+ if($('documentsCard')?.classList.contains('active-page'))loadDocumentArchive(true);
+ renderSmartExamCards();
+}
+function renderSmartExamCards(){
  const box=$('examCards');if(!box)return;
- if(!(data||[]).length){box.innerHTML='<div class="empty-state">Nessun esame presente.</div>';openExamCardId='';return}
- box.innerHTML=(data||[]).map(x=>{
+ const filter=$('smartExamFilter');
+ if(filter&&!filter.dataset.smartReady){filter.dataset.smartReady='1';filter.onchange=()=>{smartExamIndex=0;openExamCardId='';renderSmartExamCards()};}
+ const mode=filter?.value||'all';
+ const data=(examArchiveData||[]).filter(x=>mode==='all'||(mode==='pending'?finalExamStatus(x).code==='waiting':finalExamStatus(x).code!=='waiting'));
+ const p=smartPage(data,smartExamIndex);smartExamIndex=p.page;
+ smartPager('smartExam',p,i=>{smartExamIndex=i;openExamCardId='';renderSmartExamCards()});
+ if(!data.length){box.innerHTML='<div class="empty-state">Nessun esame presente.</div>';openExamCardId='';return}
+ box.innerHTML=p.rows.map(x=>{
    const theoryDone=['submitted','expired'].includes(x.status);
    const practiceDone=['idoneo','non_idoneo'].includes(x.practical_outcome);
    const practiceReview=x.practical_outcome==='da_rivedere';
@@ -3275,7 +3333,7 @@ async function loadExams(){
        <span class="result-state ${statusClass} exam-fold-summary-status">${status.label}</span>
        <button type="button" class="btn ghost exam-open-btn" aria-expanded="${isOpen?'true':'false'}" data-card-id="${safeCardId}">${isOpen?'Chiudi scheda':'Apri scheda'}</button>
      </div>
-     <div class="exam-fold-body">
+     ${isOpen?`<div class="exam-fold-body">
        <div class="exam-fold-grid">
          <div class="exam-fold-field"><span>Teoria</span><b class="${x.passed===true?'exam-theory-ok':x.passed===false?'exam-theory-bad':''}">${theoryLabel} · ${theoryValue}</b><small>Soglia ${x.pass_percentage||0}%</small></div>
          <div class="exam-fold-field"><span>Pratica</span><b>${practiceValue}</b><small>${practiceWhen}</small></div>
@@ -3285,7 +3343,7 @@ async function loadExams(){
          <div class="exam-fold-field"><span>Assegnato il</span><b>${when}</b></div>
        </div>
        <div class="exam-fold-actions">${practiceAction}<button type="button" class="btn ghost" onclick="openFinalResult('${payload}')">Dettaglio esito</button><button type="button" class="btn ghost" onclick="openExamAudit('${x.id}')">Registro audit</button>${profile?.role==='super_admin'&&x.status==='in_progress'?`<button class="btn ghost" onclick="k9ReleaseSession('${x.id}')">Sblocca accesso prova</button>`:''}${profile?.role==='super_admin'&&['idoneo','non_idoneo'].includes(x.practical_outcome)?`<button class="btn ghost" onclick="k9ReopenPractice('${x.id}')">Riapri valutazione</button>`:''}${profile?.role==='super_admin'?`<button type="button" class="btn danger delete-exam" data-id="${x.id}">Elimina esame</button>`:''}</div>
-     </div>
+     </div>`:''}
    </div>`;
  }).join('');
  box.querySelectorAll('.exam-open-btn').forEach(btn=>{
@@ -3325,7 +3383,7 @@ async function deleteManagedExam(id){
    await refreshAll(true);
  }catch(e){note(e.message,true)}
 }
-$('refreshExams').onclick=()=>refreshAll(false);
+$('refreshExams').onclick=async()=>{const b=$('refreshExams');if(b.disabled)return;b.disabled=true;try{if(can('assign_evaluator'))await loadExaminers();await loadExams()}finally{b.disabled=false}};
 
 function renderRatingGroup(containerId,labelsList,valuesStore,prefix){
  const box=$(containerId);
@@ -3794,7 +3852,14 @@ async function loadQuestionBank(){
  if(!can('question_bank'))return;
  try{setupQuestionBank();await qbLoadSummary();await qbLoadPage();}catch(error){note(error.message,true)}
 }
-function qbClear(){['qbId','qbCode','qbCategory','qbConcept','qbSource','qbQuestion','qbA','qbB','qbC','qbD','qbExplanation'].forEach(id=>$(id).value='');$('qbDiscipline').value='dogsitter';$('qbDifficulty').value='medio';$('qbActive').value='true';$('qbValidation').value='da_verificare';$('qbVersionInfo').textContent='';$('qbHistoryList').textContent='';$('qbHistory').classList.add('hidden');$('qbCorrect').value='0';$('qbEditorTitle').textContent='Nuova domanda';$('qbPreviewBox').classList.add('hidden')}
+function smartIsPdfVF(x){return /^MT-QD26-\d{3}$/.test(String(x?.code||''))&&x.option_a==='Vero'&&x.option_b==='Falso'&&x.option_c==='[Non applicabile C — V/F]'&&x.option_d==='[Non applicabile D — V/F]'}
+function smartVFEditor(on){
+ $('smartVFHint')?.classList.toggle('hidden',!on);
+ if($('qbCode'))$('qbCode').readOnly=on;
+ for(const id of ['qbA','qbB','qbC','qbD']){const el=$(id);if(!el)continue;el.readOnly=on;if(id==='qbC'||id==='qbD')el.closest('label')?.classList.toggle('hidden',on);}
+ const sel=$('qbCorrect');if(sel){const value=sel.value;sel.innerHTML=on?'<option value="0">Vero</option><option value="1">Falso</option>':'<option value="0">A</option><option value="1">B</option><option value="2">C</option><option value="3">D</option>';sel.value=on&&!['0','1'].includes(value)?'0':value;}
+}
+function qbClear(){smartVFEditor(false);['qbId','qbCode','qbCategory','qbConcept','qbSource','qbQuestion','qbA','qbB','qbC','qbD','qbExplanation'].forEach(id=>$(id).value='');$('qbDiscipline').value='dogsitter';$('qbDifficulty').value='medio';$('qbActive').value='true';$('qbValidation').value='da_verificare';$('qbVersionInfo').textContent='';$('qbHistoryList').textContent='';$('qbHistory').classList.add('hidden');$('qbCorrect').value='0';$('qbEditorTitle').textContent='Nuova domanda';$('qbPreviewBox').classList.add('hidden')}
 function qbRevealEditor(){
  const editor=$('qbEditor');if(!editor)return;
  if(typeof requestAnimationFrame==='function')requestAnimationFrame(()=>{
@@ -3802,8 +3867,8 @@ function qbRevealEditor(){
    setTimeout(()=>$('qbQuestion')?.focus({preventScroll:true}),180);
  });
 }
-window.qbEdit=id=>{const x=questionBankData.find(q=>String(q.id)===String(id));if(!x)return;$('qbId').value=x.id;$('qbCode').value=x.code;$('qbDiscipline').value=x.discipline;$('qbCategory').value=x.category;$('qbDifficulty').value=x.difficulty||'medio';$('qbConcept').value=x.concept_id||'';$('qbSource').value=x.source_reference||'';$('qbActive').value=String(!!x.active);$('qbValidation').value=x.validation_status||'da_verificare';$('qbVersionInfo').textContent=`Versione ${x.k9_version||1} · variante ${x.variant_number||1}`;$('qbHistoryList').textContent='';$('qbHistory').classList.remove('hidden');$('qbQuestion').value=x.question_text;$('qbA').value=x.option_a;$('qbB').value=x.option_b;$('qbC').value=x.option_c;$('qbD').value=x.option_d;$('qbCorrect').value=String(x.correct_option);$('qbExplanation').value=x.explanation||'';$('qbEditorTitle').textContent='Modifica domanda';$('qbEditor').classList.remove('hidden');qbRevealEditor()};
-window.qbDuplicate=id=>{qbEdit(id);$('qbId').value='';$('qbCode').value='';$('qbValidation').value='da_verificare';$('qbHistory').classList.add('hidden');$('qbVersionInfo').textContent='Nuova variante: modifica il testo e verifica le alternative.';$('qbEditorTitle').textContent='Crea variante — modifica il testo';qbRevealEditor()};
+window.qbEdit=id=>{const x=questionBankData.find(q=>String(q.id)===String(id));if(!x)return;$('qbId').value=x.id;$('qbCode').value=x.code;$('qbDiscipline').value=x.discipline;$('qbCategory').value=x.category;$('qbDifficulty').value=x.difficulty||'medio';$('qbConcept').value=x.concept_id||'';$('qbSource').value=x.source_reference||'';$('qbActive').value=String(!!x.active);$('qbValidation').value=x.validation_status||'da_verificare';$('qbVersionInfo').textContent=`Versione ${x.k9_version||1} · variante ${x.variant_number||1}`;$('qbHistoryList').textContent='';$('qbHistory').classList.remove('hidden');$('qbQuestion').value=x.question_text;$('qbA').value=x.option_a;$('qbB').value=x.option_b;$('qbC').value=x.option_c;$('qbD').value=x.option_d;smartVFEditor(smartIsPdfVF(x));$('qbCorrect').value=String(x.correct_option);$('qbExplanation').value=x.explanation||'';$('qbEditorTitle').textContent='Modifica domanda';$('qbEditor').classList.remove('hidden');qbRevealEditor()};
+window.qbDuplicate=id=>{const original=questionBankData.find(q=>String(q.id)===String(id));if(!original)return;qbEdit(id);if(smartIsPdfVF(original)){smartVFEditor(false);$('qbC').value='';$('qbD').value='';$('qbCorrect').value='0';}$('qbId').value='';$('qbCode').value='';$('qbValidation').value='da_verificare';$('qbHistory').classList.add('hidden');$('qbVersionInfo').textContent=smartIsPdfVF(original)?'Variante a 4 opzioni: completa tutte le alternative. Il formato V/F è riservato ai quesiti PDF già registrati.':'Nuova variante: modifica il testo e verifica le alternative.';$('qbEditorTitle').textContent='Crea variante — modifica il testo';qbRevealEditor()};
 function qbPayload(){const d=$('qbDiscipline').value;return{code:$('qbCode').value.trim()||`${d.toUpperCase()}-${Date.now()}`,discipline:d,category:$('qbCategory').value.trim(),difficulty:$('qbDifficulty').value,validation_status:$('qbValidation').value,concept_id:$('qbConcept').value.trim()||null,source_reference:$('qbSource').value.trim()||null,question_text:$('qbQuestion').value.trim(),option_a:$('qbA').value.trim(),option_b:$('qbB').value.trim(),option_c:$('qbC').value.trim(),option_d:$('qbD').value.trim(),correct_option:Number($('qbCorrect').value),explanation:$('qbExplanation').value.trim()||null,active:$('qbActive').value==='true',updated_at:new Date().toISOString()}}
 async function qbSave(){
  if(!requirePermission('question_bank','Banca domande non abilitata per questo ruolo.'))return;
@@ -3877,7 +3942,7 @@ async function qbImportCsv(file){
  }catch(e){note(e.message||'Errore importazione CSV.',true)}finally{if($('qbImportCsv'))$('qbImportCsv').value=''}
 }
 
-function qbPreview(){const x=qbPayload(),box=$('qbPreviewBox');box.classList.remove('hidden');box.innerHTML=`<b>${qbEscape(x.question_text||'Domanda')}</b>${[x.option_a,x.option_b,x.option_c,x.option_d].map((o,i)=>`<div class="qb-preview-option ${i===x.correct_option?'correct':''}">${String.fromCharCode(65+i)}. ${qbEscape(o||'Risposta')}</div>`).join('')}${x.explanation?`<p>${qbEscape(x.explanation)}</p>`:''}`}
+function qbPreview(){const x=qbPayload(),box=$('qbPreviewBox');box.classList.remove('hidden');box.innerHTML=`<b>${qbEscape(x.question_text||'Domanda')}</b>${(smartIsPdfVF(x)?[x.option_a,x.option_b]:[x.option_a,x.option_b,x.option_c,x.option_d]).map((o,i)=>`<div class="qb-preview-option ${i===x.correct_option?'correct':''}">${String.fromCharCode(65+i)}. ${qbEscape(o||'Risposta')}</div>`).join('')}${x.explanation?`<p>${qbEscape(x.explanation)}</p>`:''}`}
 function setupQuestionBank(){
  ['qbSearch','qbCategoryFilter','qbActiveFilter','qbValidationFilter'].forEach(id=>{
    const e=$(id);
@@ -4330,6 +4395,7 @@ if($('openUserManagementBtn'))$('openUserManagementBtn').onclick=()=>openUserMan
 document.querySelectorAll('.dashboard-user-role').forEach(b=>b.onclick=()=>openUserManagement(b.dataset.role||''));
 $('saveSuperOwnPassword').onclick=async()=>{try{if(profile?.role!=='super_admin')throw new Error('Funzione riservata al Super Amministratore.');const p=$('superOwnNewPassword').value,c=$('superOwnNewPasswordConfirm').value;validateNewPassword(p,c);await invokeAccessManager({action:'reset_user_password',user_id:user.id,password:p});$('superOwnNewPassword').value='';$('superOwnNewPasswordConfirm').value='';note('Password del Super Amministratore aggiornata.')}catch(e){note(e.message,true)}};
 $('createStaffUserBtn').onclick=async()=>{try{if(!requirePermission('users_create','Creazione utenti non abilitata per questo ruolo.'))return;const full_name=$('newStaffName').value.trim(),email=$('newStaffEmail').value.trim(),role=$('newStaffRole').value,password=$('newStaffPassword').value;if(!full_name)throw new Error('Inserisci nome e cognome.');if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))throw new Error('Inserisci un indirizzo email valido.');if(profile.role!=='super_admin'&&['super_admin','vice_admin'].includes(role))throw new Error('Solo il Super Amministratore può creare Super o Vice Amministratori.');validateNewPassword(password,password);$('createStaffUserBtn').disabled=true;await invokeAccessManager({action:'create_staff_user',full_name,email,role,password});$('newStaffName').value='';$('newStaffEmail').value='';prepareStaffPassword(true);note('Utente creato correttamente.');if(profile.role==='super_admin')await loadUsers()}catch(e){note(e.message,true)}finally{$('createStaffUserBtn').disabled=false}};
+$('resetPasswordDialog').addEventListener('close',()=>{for(const id of ['adminNewPassword','adminNewPasswordConfirm'])$(id).value='';});
 $('saveAdminPassword').onclick=async()=>{try{const id=$('resetPasswordUserId').value,p=$('adminNewPassword').value,c=$('adminNewPasswordConfirm').value;if(!isUuid(id))throw new Error('Utente non valido.');validateNewPassword(p,c);await invokeAccessManager({action:'reset_user_password',user_id:id,password:p});$('resetPasswordDialog').close();note('Password utente aggiornata.')}catch(e){note(e.message,true)}};
 $('createSessionBtn').onclick=async()=>{try{if(!requirePermission('sessions_manage','Preparazione corsi non abilitata per questo ruolo.'))return;if(profile?.role==='super_admin'&&!validateQuestionAvailability($('sessionDiscipline').value,$('sessionQuestions').value))return;const studentIds=[...document.querySelectorAll('#courseStudentList input[type=checkbox]:checked')].map(x=>x.value).filter(isUuid);if(!studentIds.length)throw new Error('Seleziona almeno un Corsista da inserire nel corso.');if(!$('sessionTitle').value.trim()||!$('commonUsername').value.trim())generateSessionIdentity(true);$('createSessionBtn').disabled=true;const d=await invokeAccessManager({action:'create_course_with_students',title:$('sessionTitle').value.trim(),common_username:$('commonUsername').value.trim(),discipline:$('sessionDiscipline').value,question_count:+$('sessionQuestions').value,duration_minutes:+$('sessionDuration').value,pass_percentage:+$('sessionPass').value,notes:$('sessionNotes').value.trim()||null,student_ids:studentIds});lastSessionCreatedId=d.session?.id||null;note(`Corso preparato: ${d.assigned_count||studentIds.length} Corsisti inseriti e prove assegnate.`);$('sessionNotes').value='';generateSessionIdentity(true);await refreshAll(true)}catch(e){note(e.message,true)}finally{$('createSessionBtn').disabled=false}};
 
@@ -4530,6 +4596,6 @@ setupProfilePhotoEvents();
 // RELEASE 1.79 — navigazione sequenziale a pulsanti.
 // Lo swipe tra le schermate è disattivato: ogni cambio pagina avviene solo tramite un comando esplicito.
 
-$('refreshDashboard').onclick=()=>refreshAll(false);setupAutomationEvents();showLoginMode('student');
-if('serviceWorker' in navigator){window.addEventListener('load',()=>navigator.serviceWorker.register('./service-worker.js?v=210-20261119',{updateViaCache:'none'}).then(r=>r.update()).catch(e=>console.warn('Service worker:',e)))}
+$('refreshDashboard').onclick=()=>refreshAll(false);setupAutomationEvents();showLoginMode('student');setLoginBusy(false);
+if('serviceWorker' in navigator){window.addEventListener('load',()=>navigator.serviceWorker.register('./service-worker.js?v=23100',{updateViaCache:'none'}).then(r=>r.update()).catch(e=>console.warn('Service worker:',e)))}
 boot();
