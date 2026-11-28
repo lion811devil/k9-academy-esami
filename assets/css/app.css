@@ -1551,3 +1551,39 @@ header .official-logo-placeholder{font-size:18px}
  #k9DidacticStats .k9-didactic-table tbody tr:not(.k9-didactic-empty) td::before{content:attr(data-label);color:var(--muted);font-size:.86em;font-weight:700;line-height:1.35}
  #k9DidacticStats .k9-didactic-table tbody tr.k9-didactic-empty td{padding:8px 0;text-align:center}
 }
+
+/* 2.3.0 Smart: changes scoped to staff, student exam layout untouched. */
+.smart-pager{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:12px 0;color:var(--muted);font-size:13px}
+.smart-pager[hidden],.mobile-quick-btn[hidden]{display:none!important}
+.smart-pager .btn{flex:0 0 44px;width:44px;min-height:44px;padding:8px;font-size:18px}
+.smart-exam-filter{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:8px;margin:0 0 10px;font-size:13px}
+.smart-exam-filter select{min-height:44px}
+body.staff-navigation-active .page-menu-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+body.staff-navigation-active .page-menu-item{min-height:48px;padding:8px 10px;font-size:14px;line-height:1.25;overflow-wrap:anywhere}
+body.staff-navigation-active .page-menu-group{margin:10px 0 5px}
+body.staff-navigation-active .page-menu-head{margin-bottom:6px}
+body.staff-navigation-active .sequence-nav-btn{min-width:44px!important;width:44px!important;height:44px!important;font-size:18px!important;padding:6px!important}
+body.staff-navigation-active .mobile-quick-nav{grid-template-columns:repeat(auto-fit,minmax(0,1fr))}
+@media(max-width:720px){
+ body.staff-navigation-active .top-page-nav-wrap{padding:4px 0 6px!important}
+ body.staff-navigation-active .practical-page-bar{grid-template-columns:auto minmax(0,1fr) auto auto!important;gap:4px!important;padding:5px!important}
+ body.staff-navigation-active #pageMenuBtn{grid-column:1!important;grid-row:1!important;min-height:44px;padding:0 8px!important}
+ body.staff-navigation-active .practical-page-title{grid-column:2!important;grid-row:1!important;text-align:left!important;font-size:13px!important;white-space:normal;overflow-wrap:anywhere;line-height:1.2}
+ body.staff-navigation-active #pagePrevBtn{grid-column:3!important;grid-row:1!important;min-height:44px!important}
+ body.staff-navigation-active #pageNextBtn{grid-column:4!important;grid-row:1!important;min-height:44px!important}
+ body.staff-navigation-active .app-page{padding:12px!important}
+ body.staff-navigation-active .page-heading{margin-bottom:9px!important;gap:6px!important}
+ body.staff-navigation-active .page-heading h2{font-size:21px;line-height:1.2}
+ body.staff-navigation-active .page-role-badge{font-size:10px;padding:3px 6px}
+ body.staff-navigation-active .page-menu-sheet{padding:12px 12px calc(14px + env(safe-area-inset-bottom));max-height:88vh}
+ body.staff-navigation-active :is(#assignExamCard,#sessionCreateCard,#candidateCreateCard,#examArchiveCard) .grid{gap:7px!important}
+ body.staff-navigation-active :is(#assignExamCard,#sessionCreateCard,#candidateCreateCard,#examArchiveCard) .grid>label{padding:3px!important;min-width:0}
+ body.staff-navigation-active :is(#assignExamCard,#sessionCreateCard,#candidateCreateCard,#examArchiveCard) :is(input:not([type=checkbox]),select){min-height:44px;padding:9px!important;font-size:16px!important;max-width:100%}
+ body.staff-navigation-active :is(#assignExamCard,#sessionCreateCard,#candidateCreateCard) textarea{min-height:60px}
+ body.staff-navigation-active #examArchiveCard .smart-archive-filters{grid-template-columns:repeat(2,minmax(0,1fr))!important}
+ body.staff-navigation-active #examArchiveCard .smart-archive-filters>label:first-child{grid-column:1/-1}
+ body.staff-navigation-active #examArchiveCard .archive-search-row{grid-template-columns:minmax(0,1fr) auto}
+ body.staff-navigation-active #examArchiveCard .archive-search-row .btn{width:auto;min-height:44px}
+ body.staff-navigation-active .exam-fold-summary{padding:10px;gap:6px}
+ body.staff-navigation-active .exam-fold-summary .exam-open-btn{min-height:44px;padding:8px}
+}
