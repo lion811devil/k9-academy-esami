@@ -93,9 +93,28 @@ function archiveMatches(x){
  if(q){const hay=[x.student_name,x.student_email,x.discipline,labels[x.discipline],x.evaluator_name,x.evaluator_email].filter(Boolean).join(' ').toLowerCase();if(!hay.includes(q))return false}
  return true;
 }
-function renderArchive(){
- const rows=(examArchiveData||[]).filter(archiveMatches);
- if($('archiveCount'))$('archiveCount').textContent=rows.length+' '+(rows.length===1?'esame':'esami');
+const SMART_PAGE_SIZE=20;
+let smartArchiveIndex=0,smartExamIndex=0;
+function smartPage(rows,index){
+ const pages=Math.max(1,Math.ceil(rows.length/SMART_PAGE_SIZE));
+ const page=Math.max(0,Math.min(pages-1,index));
+ return {page,pages,rows:rows.slice(page*SMART_PAGE_SIZE,(page+1)*SMART_PAGE_SIZE),total:rows.length};
+}
+function smartPager(prefix,p,onMove){
+ const wrap=$(prefix+'Pager'),prev=$(prefix+'Prev'),next=$(prefix+'Next'),label=$(prefix+'Page');
+ if(!wrap||!prev||!next||!label)return;
+ wrap.hidden=p.pages<=1;prev.disabled=p.page===0;next.disabled=p.page>=p.pages-1;
+ prev.setAttribute('aria-label','Pagina precedente');next.setAttribute('aria-label','Pagina successiva');
+ label.textContent=`${p.page+1} / ${p.pages} · ${p.total} esami`;
+ prev.onclick=()=>onMove(p.page-1);next.onclick=()=>onMove(p.page+1);
+}
+function renderArchive(reset=false){
+ if(reset===true)smartArchiveIndex=0;
+ const all=(examArchiveData||[]).filter(archiveMatches);
+ const p=smartPage(all,smartArchiveIndex);smartArchiveIndex=p.page;
+ const rows=p.rows;
+ smartPager('smartArchive',p,i=>{smartArchiveIndex=i;renderArchive()});
+ if($('archiveCount'))$('archiveCount').textContent=all.length+' '+(all.length===1?'esame':'esami');
  if(!$('archiveRows'))return;
  $('archiveRows').innerHTML=rows.length?rows.map(x=>{
   const theory=['submitted','expired'].includes(x.status)?`${x.score_percentage||0}%`:'—';
@@ -109,7 +128,7 @@ function setupArchiveFilters(){
    const el=$(id);
    if(!el||el.dataset.archiveReady==='1')return;
    el.dataset.archiveReady='1';
-   el.addEventListener('change',renderArchive);
+   el.addEventListener('change',()=>renderArchive(true));
  });
 
  const search=$('archiveSearch');
@@ -119,17 +138,17 @@ function setupArchiveFilters(){
    search.addEventListener('keydown',e=>{
      if(e.key==='Enter'){
        e.preventDefault();
-       renderArchive();
+       renderArchive(true);
        search.blur();
      }
    });
    // Mantiene anche il filtro immediato mentre si scrive.
-   search.addEventListener('input',renderArchive);
+   search.addEventListener('input',()=>renderArchive(true));
  }
  if(searchBtn&&searchBtn.dataset.archiveReady!=='1'){
    searchBtn.dataset.archiveReady='1';
    searchBtn.onclick=()=>{
-     renderArchive();
+     renderArchive(true);
      search?.blur();
      const count=$('archiveCount')?.textContent||'';
      showGlobalMessage(count||'Ricerca completata.',false,'Storico esami');
@@ -143,7 +162,7 @@ function setupArchiveFilters(){
      $('archiveDiscipline').value='';
      $('archiveStatus').value='';
      $('archiveOutcome').value='';
-     renderArchive();
+     renderArchive(true);
      showGlobalMessage('Filtri azzerati.',false,'Storico esami');
    };
  }
@@ -233,10 +252,10 @@ function openExamFromDocument(assignmentId){
 
  setTimeout(()=>{
    const safeCardId=id.replace(/[^a-zA-Z0-9_-]/g,'');
+   const filter=$('smartExamFilter');if(filter)filter.value='all';
+   smartExamIndex=Math.floor(Math.max(0,examArchiveData.findIndex(row=>String(row.id)===id))/SMART_PAGE_SIZE);
    openExamCardId=safeCardId;
-
-   // Funzione reale usata dalla pagina esami.
-   applyOpenExamCardState();
+   renderSmartExamCards();
 
    // La scheda reale usa data-assignment-id / data-card-id.
    const escapedId=(window.CSS&&CSS.escape)?CSS.escape(id):id.replace(/"/g,'\\"');
@@ -554,7 +573,8 @@ window.openExamCard=function(event,id){
  if(now-examCardTapLock<300)return false;
  examCardTapLock=now;
  openExamCardId=(openExamCardId===id)?'':id;
- applyOpenExamCardState();
+ renderSmartExamCards();
+ const focusBtn=[...($('examCards')?.querySelectorAll('.exam-open-btn')||[])].find(b=>b.dataset.cardId===id);focusBtn?.focus({preventScroll:true});
  return false;
 };
 function applyOpenExamCardState(){
@@ -650,10 +670,20 @@ async function loadExams(){
  try{data=await fetchAllRows('exam_overview','*',q=>q.order('assigned_at',{ascending:false}))}
  catch(error){return note(error.message,true)}
  examArchiveData=data||[];
- setupArchiveFilters();renderArchive();refreshDocumentSelector();setupDocumentControls();renderAnalytics();loadDocumentArchive(true);
+ setupArchiveFilters();renderArchive();refreshDocumentSelector();setupDocumentControls();renderAnalytics();
+ if($('documentsCard')?.classList.contains('active-page'))loadDocumentArchive(true);
+ renderSmartExamCards();
+}
+function renderSmartExamCards(){
  const box=$('examCards');if(!box)return;
- if(!(data||[]).length){box.innerHTML='<div class="empty-state">Nessun esame presente.</div>';openExamCardId='';return}
- box.innerHTML=(data||[]).map(x=>{
+ const filter=$('smartExamFilter');
+ if(filter&&!filter.dataset.smartReady){filter.dataset.smartReady='1';filter.onchange=()=>{smartExamIndex=0;openExamCardId='';renderSmartExamCards()};}
+ const mode=filter?.value||'all';
+ const data=(examArchiveData||[]).filter(x=>mode==='all'||(mode==='pending'?finalExamStatus(x).code==='waiting':finalExamStatus(x).code!=='waiting'));
+ const p=smartPage(data,smartExamIndex);smartExamIndex=p.page;
+ smartPager('smartExam',p,i=>{smartExamIndex=i;openExamCardId='';renderSmartExamCards()});
+ if(!data.length){box.innerHTML='<div class="empty-state">Nessun esame presente.</div>';openExamCardId='';return}
+ box.innerHTML=p.rows.map(x=>{
    const theoryDone=['submitted','expired'].includes(x.status);
    const practiceDone=['idoneo','non_idoneo'].includes(x.practical_outcome);
    const practiceReview=x.practical_outcome==='da_rivedere';
@@ -689,7 +719,7 @@ async function loadExams(){
        <span class="result-state ${statusClass} exam-fold-summary-status">${status.label}</span>
        <button type="button" class="btn ghost exam-open-btn" aria-expanded="${isOpen?'true':'false'}" data-card-id="${safeCardId}">${isOpen?'Chiudi scheda':'Apri scheda'}</button>
      </div>
-     <div class="exam-fold-body">
+     ${isOpen?`<div class="exam-fold-body">
        <div class="exam-fold-grid">
          <div class="exam-fold-field"><span>Teoria</span><b class="${x.passed===true?'exam-theory-ok':x.passed===false?'exam-theory-bad':''}">${theoryLabel} · ${theoryValue}</b><small>Soglia ${x.pass_percentage||0}%</small></div>
          <div class="exam-fold-field"><span>Pratica</span><b>${practiceValue}</b><small>${practiceWhen}</small></div>
@@ -699,7 +729,7 @@ async function loadExams(){
          <div class="exam-fold-field"><span>Assegnato il</span><b>${when}</b></div>
        </div>
        <div class="exam-fold-actions">${practiceAction}<button type="button" class="btn ghost" onclick="openFinalResult('${payload}')">Dettaglio esito</button><button type="button" class="btn ghost" onclick="openExamAudit('${x.id}')">Registro audit</button>${profile?.role==='super_admin'&&x.status==='in_progress'?`<button class="btn ghost" onclick="k9ReleaseSession('${x.id}')">Sblocca accesso prova</button>`:''}${profile?.role==='super_admin'&&['idoneo','non_idoneo'].includes(x.practical_outcome)?`<button class="btn ghost" onclick="k9ReopenPractice('${x.id}')">Riapri valutazione</button>`:''}${profile?.role==='super_admin'?`<button type="button" class="btn danger delete-exam" data-id="${x.id}">Elimina esame</button>`:''}</div>
-     </div>
+     </div>`:''}
    </div>`;
  }).join('');
  box.querySelectorAll('.exam-open-btn').forEach(btn=>{
@@ -739,7 +769,7 @@ async function deleteManagedExam(id){
    await refreshAll(true);
  }catch(e){note(e.message,true)}
 }
-$('refreshExams').onclick=()=>refreshAll(false);
+$('refreshExams').onclick=async()=>{const b=$('refreshExams');if(b.disabled)return;b.disabled=true;try{if(can('assign_evaluator'))await loadExaminers();await loadExams()}finally{b.disabled=false}};
 
 function renderRatingGroup(containerId,labelsList,valuesStore,prefix){
  const box=$(containerId);

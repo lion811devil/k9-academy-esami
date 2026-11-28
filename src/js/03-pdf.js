@@ -1,3 +1,14 @@
+let smartPdfPromise=null;
+function ensureSmartPdf(){
+ if(window.jspdf?.jsPDF)return Promise.resolve();
+ if(smartPdfPromise)return smartPdfPromise;
+ smartPdfPromise=new Promise((resolve,reject)=>{
+  const script=document.createElement('script');script.src='https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js';script.async=true;
+  const fail=()=>{script.remove();reject(new Error('Modulo PDF non disponibile. Verifica la connessione e riprova.'))};
+  script.onload=()=>window.jspdf?.jsPDF?resolve():fail();script.onerror=fail;document.head.appendChild(script);
+ }).catch(e=>{smartPdfPromise=null;throw e});
+ return smartPdfPromise;
+}
 function pdfSafe(value){
  return String(value??'')
   .replace(/[‘’]/g,"'").replace(/[“”]/g,'"')
@@ -389,7 +400,7 @@ function updateDocumentEligibility(){
 }
 async function generateExamReportPdf(x){
  if(!requirePermission('generate_report','Generazione verbale non abilitata per questo ruolo.'))return;
- if(!window.jspdf?.jsPDF)throw new Error('Modulo PDF non disponibile. Ricarica la pagina.');
+ await ensureSmartPdf();
  let theoryDetail=null;
  try{theoryDetail=await fetchCandidateExamReportData(x)}catch(e){console.warn('Riepilogo tentativi teoria non disponibile:',e)}
  const firstAttemptErrors=Number(theoryDetail?.initial_error_count??0);
@@ -564,7 +575,7 @@ async function fetchCandidateExamReportData(x){
 // RELEASE 1.83 — report professionale rifinito + composizione casuale/diversificata delle prove
 async function generateCandidateExamReportPdf(x){
  if(!requirePermission('generate_report','Generazione report completo non abilitata per questo ruolo.'))return;
- if(!window.jspdf?.jsPDF)throw new Error('Modulo PDF non disponibile. Ricarica la pagina.');
+ await ensureSmartPdf();
  const detail=await fetchCandidateExamReportData(x);
  const {jsPDF}=window.jspdf;
  const doc=new jsPDF({unit:'mm',format:'a4'});
@@ -818,7 +829,7 @@ async function generateCandidateExamReportPdf(x){
 async function generateCertificatePdf(x){
  if(!requirePermission('generate_certificate','Generazione attestato non abilitata per questo ruolo.'))return;
  if(!certificateEligible(x))throw new Error('Attestato non disponibile per questo esame.');
- if(!window.jspdf?.jsPDF)throw new Error('Modulo PDF non disponibile. Ricarica la pagina.');
+ await ensureSmartPdf();
  const {jsPDF}=window.jspdf;
  const doc=new jsPDF({unit:'mm',format:'a4',orientation:'landscape'});
  const code=documentCode(x,'certificate');
