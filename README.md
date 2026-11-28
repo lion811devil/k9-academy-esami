@@ -1,3 +1,14 @@
+# K9 Academy Esami — 2.3.2 Smart
+
+Patch gestione esami e corsi, sulla 2.3.1 (commit 32e7f5f397f33eabd08127ef559c8973b4550a05).
+- Archivia/ripristina esami con teoria terminata: lista operativa separata, storico e fascicolo conservati.
+- I documenti emessi (anche revocati) e il loro registro immutabile restano protetti; non si possono eliminare definitivamente gli esami che li contengono.
+- Gestione diretta della sessione selezionata: archivia/ripristina, elimina non iniziata, elimina corso esclusivamente di prova senza documenti e senza esami in corso (Super Admin, doppia conferma, controllo server, account conservati).
+- Nessuna modifica a Edge Function, motore, banca, timer, PDF e autenticazione. Nuovo SQL mirato da testare e applicare prima del frontend. Leggere LEGGIMI_PRIMA.txt del pacchetto.
+- Test locali JS originali e test simulati della gestione superati; SQL controllato staticamente, non eseguito su PostgreSQL/Supabase.
+
+## Release precedente (storico, non rieseguire le istruzioni)
+
 # K9 Academy Esami — 2.3.1 Smart (28 novembre 2026)
 
 Aggiornamento conservativo della 2.2.11: solo frontend e documentazione. Non eseguire SQL, migrazioni o reset e non ripubblicare la Edge Function.
