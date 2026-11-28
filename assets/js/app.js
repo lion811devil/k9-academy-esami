@@ -623,6 +623,7 @@ function applyRolePermissionsToUI(){
   ['refreshDocumentArchiveBtn','document_archive'],
   ['createSessionBtn','sessions_manage'],
   ['deleteSelectedSession','sessions_manage'],
+  ['archiveSelectedSession','sessions_manage'],
   ['createCandidateBtn','candidates_create'],
   ['createStaffUserBtn','users_create']
  ];
@@ -894,7 +895,7 @@ $('staffLoginForm').onsubmit=async(event)=>{
  }
 };$('logoutBtn').onclick=logoutSafely;
 
-const defaultAppSettings={app_name:'K9 Academy',app_subtitle:'Dogsitter · Mantrailing · HRDD · Detection',organization_name:'K9 Academy',logo_url:'',footer_text:'K9 Academy — Piattaforma esami · Release 2.3.1',student_help_text:'Usa le credenziali fornite dal Super Amministratore.',primary_color:'#5b21b6',header_color:'#35106f',background_color:'#f5f3f8',card_color:'#ffffff',theme:'light',density:'comfortable',corners:'rounded',max_width:1150,show_result:true,immediate_feedback:true,show_explanation:true,confirm_submit:true,timer_warning_minutes:5,teacher_can_assign:true,allow_mistap_report:true,doc_issuer_name:'K9 Academy',doc_issue_place:'',doc_signer_name:'',doc_signer_role:'',icon_192_url:'',icon_512_url:'',branding_bucket:'branding',logo_path:''};
+const defaultAppSettings={app_name:'K9 Academy',app_subtitle:'Dogsitter · Mantrailing · HRDD · Detection',organization_name:'K9 Academy',logo_url:'',footer_text:'K9 Academy — Piattaforma esami · Release 2.3.2',student_help_text:'Usa le credenziali fornite dal Super Amministratore.',primary_color:'#5b21b6',header_color:'#35106f',background_color:'#f5f3f8',card_color:'#ffffff',theme:'light',density:'comfortable',corners:'rounded',max_width:1150,show_result:true,immediate_feedback:true,show_explanation:true,confirm_submit:true,timer_warning_minutes:5,teacher_can_assign:true,allow_mistap_report:true,doc_issuer_name:'K9 Academy',doc_issue_place:'',doc_signer_name:'',doc_signer_role:'',icon_192_url:'',icon_512_url:'',branding_bucket:'branding',logo_path:''};
 function bool(v){return v===true||v==='true'}
 
 let brandingObjectUrls={logo:'',icon:''},dynamicManifestUrl='',officialLogoBlobUrl='';
@@ -2709,6 +2710,18 @@ function archiveMatches(x){
 }
 const SMART_PAGE_SIZE=20;
 let smartArchiveIndex=0,smartExamIndex=0;
+let k9ManagementReady=false;
+function managedExamRows(mode){
+ return (examArchiveData||[]).filter(x=>mode==='archived'?x.k9Archived===true:!x.k9Archived&&(mode==='all'||(mode==='pending'?finalExamStatus(x).code==='waiting':finalExamStatus(x).code!=='waiting')));
+}
+async function setManagedExamArchived(id,archive){
+ if(profile?.role!=='super_admin'||!k9ManagementReady||!isUuid(id))return note('Funzione non disponibile.',true);
+ if(!confirm(archive?'Archiviare l’esame? Risposte, esiti, PDF e storico restano conservati.':'Ripristinare l’esame nell’elenco operativo?'))return;
+ const {error}=await sb.rpc('k9_manage_exam_archive',{p_assignment:id,p_archive:archive});
+ if(error)return note(error.message,true);
+ openExamCardId='';note(archive?'Esame archiviato. Fascicolo conservato.':'Esame ripristinato.');await loadExams();
+}
+window.setManagedExamArchived=setManagedExamArchived;
 function smartPage(rows,index){
  const pages=Math.max(1,Math.ceil(rows.length/SMART_PAGE_SIZE));
  const page=Math.max(0,Math.min(pages-1,index));
@@ -2734,7 +2747,7 @@ function renderArchive(reset=false){
   const theory=['submitted','expired'].includes(x.status)?`${x.score_percentage||0}%`:'—';
   const practice=x.practical_score!==null?`${x.practical_score}/50 · ${x.professional_score||0}/20`:'—';
   const payload=k9EncodeInline(JSON.stringify(x));
-  return `<tr onclick="openFinalResult('${payload}')"><td data-label="Corsista">${k9EscapeHtml(x.student_name||x.student_email||'—')}</td><td data-label="Disciplina">${k9EscapeHtml(labels[x.discipline]||x.discipline)}</td><td data-label="Stato"><span class="archive-pill ${x.status}">${x.status}</span></td><td data-label="Teoria" class="archive-score">${theory}</td><td data-label="Pratica">${practice}</td><td data-label="Data">${new Date(x.assigned_at).toLocaleString('it-IT')}</td><td data-label="Dettaglio"><button type="button" class="btn ghost" onclick="event.stopPropagation();openFinalResult('${payload}')">Apri</button></td></tr>`;
+  return `<tr onclick="openFinalResult('${payload}')"><td data-label="Corsista">${k9EscapeHtml(x.student_name||x.student_email||'—')}</td><td data-label="Disciplina">${k9EscapeHtml(labels[x.discipline]||x.discipline)}</td><td data-label="Stato"><span class="archive-pill ${x.status}">${x.status}${x.k9Archived?' · archiviato':''}</span></td><td data-label="Teoria" class="archive-score">${theory}</td><td data-label="Pratica">${practice}</td><td data-label="Data">${new Date(x.assigned_at).toLocaleString('it-IT')}</td><td data-label="Dettaglio"><button type="button" class="btn ghost" onclick="event.stopPropagation();openFinalResult('${payload}')">Apri</button></td></tr>`;
  }).join(''):'<tr><td colspan="7"><div class="empty-state">Nessun esame corrisponde ai filtri.</div></td></tr>';
 }
 function setupArchiveFilters(){
@@ -2866,8 +2879,9 @@ function openExamFromDocument(assignmentId){
 
  setTimeout(()=>{
    const safeCardId=id.replace(/[^a-zA-Z0-9_-]/g,'');
-   const filter=$('smartExamFilter');if(filter)filter.value='all';
-   smartExamIndex=Math.floor(Math.max(0,examArchiveData.findIndex(row=>String(row.id)===id))/SMART_PAGE_SIZE);
+   const mode=x.k9Archived?'archived':'all';
+   const filter=$('smartExamFilter');if(filter)filter.value=mode;
+   smartExamIndex=Math.floor(Math.max(0,managedExamRows(mode).findIndex(row=>String(row.id)===id))/SMART_PAGE_SIZE);
    openExamCardId=safeCardId;
    renderSmartExamCards();
 
@@ -3284,6 +3298,19 @@ async function loadExams(){
  try{data=await fetchAllRows('exam_overview','*',q=>q.order('assigned_at',{ascending:false}))}
  catch(error){return note(error.message,true)}
  examArchiveData=data||[];
+ k9ManagementReady=false;
+ try{
+  const flags=[];
+  for(let offset=0;;offset+=200){
+   const {data:page,error}=await sb.rpc('k9_manage_exam_flags').order('assignment_id',{ascending:true}).range(offset,offset+199);
+   if(error)throw error;
+   if(!Array.isArray(page))throw new Error('Risposta gestione non valida');
+   flags.push(...page);if(page.length<200)break;
+  }
+  const byId=new Map(flags.map(f=>[String(f.assignment_id),f]));
+  examArchiveData=examArchiveData.map(x=>({...x,k9Archived:byId.get(String(x.id))?.archived===true,k9HasDocs:byId.get(String(x.id))?.has_documents}));
+  k9ManagementReady=true;
+ }catch(e){console.warn('Gestione archivio 2.3.2 non disponibile:',e.message);}
  setupArchiveFilters();renderArchive();refreshDocumentSelector();setupDocumentControls();renderAnalytics();
  if($('documentsCard')?.classList.contains('active-page'))loadDocumentArchive(true);
  renderSmartExamCards();
@@ -3293,7 +3320,7 @@ function renderSmartExamCards(){
  const filter=$('smartExamFilter');
  if(filter&&!filter.dataset.smartReady){filter.dataset.smartReady='1';filter.onchange=()=>{smartExamIndex=0;openExamCardId='';renderSmartExamCards()};}
  const mode=filter?.value||'all';
- const data=(examArchiveData||[]).filter(x=>mode==='all'||(mode==='pending'?finalExamStatus(x).code==='waiting':finalExamStatus(x).code!=='waiting'));
+ const data=managedExamRows(mode);
  const p=smartPage(data,smartExamIndex);smartExamIndex=p.page;
  smartPager('smartExam',p,i=>{smartExamIndex=i;openExamCardId='';renderSmartExamCards()});
  if(!data.length){box.innerHTML='<div class="empty-state">Nessun esame presente.</div>';openExamCardId='';return}
@@ -3330,7 +3357,7 @@ function renderSmartExamCards(){
    return `<div class="exam-fold ${isOpen?'exam-card-open':''}" data-assignment-id="${x.id}" data-card-id="${safeCardId}">
      <div class="exam-fold-summary">
        <div class="exam-fold-main"><span class="exam-fold-name">${k9EscapeHtml(x.student_name||x.student_email||'Corsista')}</span><span class="exam-fold-sub"><b>${labels[x.discipline]||x.discipline}</b><span>·</span><span>${theoryDone?theoryValue:'Teoria da svolgere'}</span></span></div>
-       <span class="result-state ${statusClass} exam-fold-summary-status">${status.label}</span>
+       <span class="result-state ${statusClass} exam-fold-summary-status">${status.label}${x.k9Archived?' · ARCHIVIATO':''}</span>
        <button type="button" class="btn ghost exam-open-btn" aria-expanded="${isOpen?'true':'false'}" data-card-id="${safeCardId}">${isOpen?'Chiudi scheda':'Apri scheda'}</button>
      </div>
      ${isOpen?`<div class="exam-fold-body">
@@ -3342,7 +3369,7 @@ function renderSmartExamCards(){
          <div class="exam-fold-field"><span>Disciplina</span><b>${labels[x.discipline]||x.discipline}</b></div>
          <div class="exam-fold-field"><span>Assegnato il</span><b>${when}</b></div>
        </div>
-       <div class="exam-fold-actions">${practiceAction}<button type="button" class="btn ghost" onclick="openFinalResult('${payload}')">Dettaglio esito</button><button type="button" class="btn ghost" onclick="openExamAudit('${x.id}')">Registro audit</button>${profile?.role==='super_admin'&&x.status==='in_progress'?`<button class="btn ghost" onclick="k9ReleaseSession('${x.id}')">Sblocca accesso prova</button>`:''}${profile?.role==='super_admin'&&['idoneo','non_idoneo'].includes(x.practical_outcome)?`<button class="btn ghost" onclick="k9ReopenPractice('${x.id}')">Riapri valutazione</button>`:''}${profile?.role==='super_admin'?`<button type="button" class="btn danger delete-exam" data-id="${x.id}">Elimina esame</button>`:''}</div>
+       <div class="exam-fold-actions">${practiceAction}<button type="button" class="btn ghost" onclick="openFinalResult('${payload}')">Dettaglio esito</button><button type="button" class="btn ghost" onclick="openExamAudit('${x.id}')">Registro audit</button>${profile?.role==='super_admin'&&x.status==='in_progress'?`<button class="btn ghost" onclick="k9ReleaseSession('${x.id}')">Sblocca accesso prova</button>`:''}${profile?.role==='super_admin'&&['idoneo','non_idoneo'].includes(x.practical_outcome)?`<button class="btn ghost" onclick="k9ReopenPractice('${x.id}')">Riapri valutazione</button>`:''}${profile?.role==='super_admin'&&k9ManagementReady&&(['submitted','expired','cancelled'].includes(x.status)||x.k9Archived)?`<button type="button" class="btn ghost" onclick="setManagedExamArchived('${x.id}',${!x.k9Archived})">${x.k9Archived?'Ripristina esame':'Archivia esame'}</button>`:''}${profile?.role==='super_admin'&&x.k9HasDocs!==true?`<button type="button" class="btn danger delete-exam" data-id="${x.id}">Elimina esame</button>`:''}${x.k9HasDocs===true?'<p class="meta">Fascicolo con documenti emessi: conserva i PDF; usa Archivia. La revoca non cancella il registro.</p>':''}</div>
      </div>`:''}
    </div>`;
  }).join('');
@@ -3381,7 +3408,7 @@ async function deleteManagedExam(id){
    if(openExamCardId===String(id).replace(/[^a-zA-Z0-9_-]/g,''))openExamCardId='';
    note(`Esame di ${student} eliminato definitivamente.`);
    await refreshAll(true);
- }catch(e){note(e.message,true)}
+ }catch(e){note(/Esame con documenti emessi/i.test(e.message)?'Esame protetto: usa Archivia esame; il fascicolo e i PDF restano disponibili.':e.message,true)}
 }
 $('refreshExams').onclick=async()=>{const b=$('refreshExams');if(b.disabled)return;b.disabled=true;try{if(can('assign_evaluator'))await loadExaminers();await loadExams()}finally{b.disabled=false}};
 
@@ -4518,11 +4545,18 @@ async function setSessionArchived(sessionId,archive,title){
 }
 window.setSessionArchived=setSessionArchived;
 
+let k9SessionRows=[];
+function k9UpdateSelectedSession(){
+ const row=k9SessionRows.find(x=>String(x.id)===$('sessionDeleteSelect')?.value);
+ const a=$('archiveSelectedSession'),t=$('deleteTestSession');
+ if(a){a.disabled=!row||!can('sessions_manage');a.textContent=row?.archived_at?'Ripristina sessione selezionata':'Archivia sessione selezionata';}
+ if(t){t.classList.toggle('hidden',profile?.role!=='super_admin');t.disabled=!row||profile?.role!=='super_admin';}
+}
 async function loadSessions(){
  let data;
  try{data=await fetchAllRows('exam_session_overview','*',q=>q.order('created_at',{ascending:false}))}
  catch(error){return note(error.message,true)}
- const rows=data||[],active=rows.filter(x=>x.active&&!x.archived_at&&isUuid(x.id));
+ const rows=data||[];k9SessionRows=rows;const active=rows.filter(x=>x.active&&!x.archived_at&&isUuid(x.id));
  if(lastSessionCreatedId&&active.some(x=>x.id===lastSessionCreatedId))lastSessionCreatedId=null;
  const ds=$('sessionDeleteSelect');
  if(ds){
@@ -4539,7 +4573,8 @@ async function loadSessions(){
     : '<span class="meta">—</span>';
    return `<tr data-session-id="${x.id}" class="${archived?'archived-session-row':''}"><td data-label="Corso">${k9EscapeHtml(x.title)}</td><td data-label="Codice"><b>${k9EscapeHtml(x.common_username)}</b></td><td data-label="Disciplina">${labels[x.discipline]}</td><td data-label="Corsisti">${x.active_candidate_count}/${x.candidate_count}</td><td data-label="Stato"><span class="badge">${archived?'Archiviata':(x.active?'Attiva':'Disattivata')}</span></td><td data-label="Azioni">${action}</td></tr>`
  }).join(''):'<tr><td colspan="6"><div class="empty-state">'+(showArchived?'Nessun corso preparato.':'Nessun corso attivo. Attiva “Mostra archiviate” per vedere lo storico.')+'</div></td></tr>';
- $('sessionRows').querySelectorAll('tr[data-session-id]').forEach(row=>row.onclick=()=>{if(ds){ds.value=row.dataset.sessionId;row.parentElement.querySelectorAll('tr').forEach(r=>r.classList.toggle('selected-card',r===row))}});
+ if(ds)ds.onchange=k9UpdateSelectedSession;k9UpdateSelectedSession();
+ $('sessionRows').querySelectorAll('tr[data-session-id]').forEach(row=>row.onclick=()=>{if(ds){ds.value=row.dataset.sessionId;k9UpdateSelectedSession();row.parentElement.querySelectorAll('tr').forEach(r=>r.classList.toggle('selected-card',r===row))}});
  $('sessionRows').querySelectorAll('[data-session-action]').forEach(btn=>btn.onclick=e=>{e.stopPropagation();setSessionArchived(btn.dataset.id,btn.dataset.sessionAction==='archive',btn.dataset.title)});
 }
 if($('showArchivedSessions'))$('showArchivedSessions').onchange=()=>loadSessions();
@@ -4556,6 +4591,21 @@ $('saveAllSettings').onclick=async()=>{
 };
 $('resetAppSettings').onclick=()=>{appSettings={...defaultAppSettings};applyAppSettings(appSettings);fillAppSettingsForm();note('Grafica predefinita ripristinata in anteprima. Premi Salva per renderla definitiva.')};
 $('refreshSessions').onclick=()=>refreshAll(false);
+$('archiveSelectedSession').onclick=()=>{const x=k9SessionRows.find(r=>String(r.id)===$('sessionDeleteSelect').value);if(x)setSessionArchived(x.id,!x.archived_at,x.title)};
+$('deleteTestSession').onclick=async()=>{
+ if(profile?.role!=='super_admin')return note('Riservato al Super Amministratore.',true);
+ const x=k9SessionRows.find(r=>String(r.id)===$('sessionDeleteSelect').value);if(!x||!isUuid(x.id))return;
+ const btn=$('deleteTestSession');btn.disabled=true;
+ try{
+  const {data:preview,error:pe}=await sb.rpc('k9_manage_delete_test_course',{p_session:x.id,p_confirmation:null,p_expected:null});if(pe)throw pe;
+  if(!preview?.can_delete)throw new Error(preview?.reason||'Corso non eliminabile.');
+  if(!confirm(`Eliminare il corso di prova “${x.title}”?\n\nProve collegate: ${preview.exams}. Saranno rimosse le prove e le valutazioni, ma non gli account dei corsisti. Registro audit conservato.\nUsa questa funzione solo per collaudi, mai per corsi ufficiali.`))return;
+  const answer=prompt('SECONDA CONFERMA: digita ELIMINA TEST per dichiarare che il corso è esclusivamente di prova.');if(answer!=='ELIMINA TEST')return;
+  const {data,error}=await sb.rpc('k9_manage_delete_test_course',{p_session:x.id,p_confirmation:answer,p_expected:preview.assignment_ids});if(error)throw error;
+  if(data?.deleted!==true)throw new Error(data?.reason||'Eliminazione non confermata.');
+  note('Corso di prova eliminato. Account e registro audit conservati.');await refreshAll(true);
+ }catch(e){note(e.message,true)}finally{k9UpdateSelectedSession()}
+};
 $('deleteSelectedSession').onclick=async()=>{
  try{
   if(!requirePermission('sessions_manage','Gestione corsi non abilitata per questo ruolo.'))return;
@@ -4566,7 +4616,7 @@ $('deleteSelectedSession').onclick=async()=>{
   const result=await invokeAccessManager({action:'delete_session',session_id:sessionId});
   note("Corso eliminato. Gli account personali dei Corsisti sono stati conservati.");
   await refreshAll(true);
- }catch(e){note(e.message,true)}
+ }catch(e){note(/Corso con prove iniziate/i.test(e.message)?'Corso con storico: usa Archivia sessione oppure Elimina corso di prova se è un collaudo senza documenti.':e.message,true)}
  finally{if($('sessionDeleteSelect')?.value)$('deleteSelectedSession').disabled=false}
 };
 function openFilePickerInput(input){
@@ -4597,5 +4647,5 @@ setupProfilePhotoEvents();
 // Lo swipe tra le schermate è disattivato: ogni cambio pagina avviene solo tramite un comando esplicito.
 
 $('refreshDashboard').onclick=()=>refreshAll(false);setupAutomationEvents();showLoginMode('student');setLoginBusy(false);
-if('serviceWorker' in navigator){window.addEventListener('load',()=>navigator.serviceWorker.register('./service-worker.js?v=23100',{updateViaCache:'none'}).then(r=>r.update()).catch(e=>console.warn('Service worker:',e)))}
+if('serviceWorker' in navigator){window.addEventListener('load',()=>navigator.serviceWorker.register('./service-worker.js?v=23200',{updateViaCache:'none'}).then(r=>r.update()).catch(e=>console.warn('Service worker:',e)))}
 boot();
