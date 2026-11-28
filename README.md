@@ -1,3 +1,20 @@
+# K9 Academy Esami — 2.3.1 Smart (28 novembre 2026)
+
+Aggiornamento conservativo della 2.2.11: solo frontend e documentazione. Non eseguire SQL, migrazioni o reset e non ripubblicare la Edge Function.
+
+- Accessi separati in due moduli: compilazione amministrativa standard, salvataggio corsista scoraggiato; campi nascosti disabilitati, password di accesso svuotate dopo autenticazione riuscita. Le password nuove sono distinte da quelle correnti. Il link esclusivo Corsista mantiene nascosti i selettori di accesso amministrativo. Il browser decide autonomamente se mostrare richieste di salvataggio.
+- Menu a due colonne e barra di navigazione mobile su una riga, con frecce e titoli accessibili.
+- Moduli operativi più compatti, filtri storico su due colonne.
+- Esami e storico: 20 elementi per pagina, filtri sull'intero archivio in memoria e dettagli montati solo all'apertura. La ricerca e il collegamento da un documento raggiungono anche gli esami nelle pagine successive.
+- Aggiornamento della lista esami senza ricaricare tutte le altre sezioni; archivio documentale richiesto all'apertura della sezione o quando necessario.
+- jsPDF 2.5.1 caricato al primo utilizzo, senza cambiare i generatori PDF. La prima generazione richiede una connessione al CDN.
+- Editor Vero/Falso per i quesiti PDF già registrati: mostra due risposte, conserva i marcatori tecnici; le nuove varianti restano a quattro alternative.
+- Il motore d'esame, la banca, le quote, le correzioni personalizzabili, i permessi e la Edge Function non cambiano. I dati iniziali necessari ai moduli restano precaricati; le liste degli esami conservano il caricamento completo per statistiche, filtri e selezione documenti. La paginazione è locale, non lato server.
+
+Installazione: leggere LEGGIMI_PRIMA.txt e sostituire i soli file del pacchetto. Test statici: `python tools/build_frontend.py` e `python tests/check_frontend.py`. Collaudo locale Chromium con dati simulati; verificare sul sito pubblicato accessi, assegnazione, correzioni, esito e PDF. Nessuna connessione al database reale è stata effettuata durante la preparazione.
+
+## Note storiche (non eseguire le vecchie istruzioni di installazione)
+
 # K9 Academy Esami — Release 2.2.7 (21 novembre 2026)
 
 ## Aggiornamento cumulativo correttivo dalla repository 2.2.6

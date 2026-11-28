@@ -1,31 +1,55 @@
-K9 ACADEMY ESAMI 2.2.2 - UNICO AGGIORNAMENTO CORRETTIVO
+K9 ACADEMY ESAMI 2.3.1 SMART — AGGIORNAMENTO UNICO
+Base: 2.2.11, commit archivio 6828c2f988b0f148a2b1324993f4ba8185271275.
 
-Estrarre lo ZIP e caricare i file nei percorsi identici su GitHub.
-NON caricare lo ZIP come file della repository.
-NON eseguire nuovamente SQL 2.2.1.
-Il file in docs/sql-applied e' una COPIA STORICA GIA APPLICATA.
-PUBBLICARE anche la Edge Function aggiornata su Supabase.
-NON eliminare dati o file senza collaudo.
+ACCESSO
+Moduli di login distinti, campi del login inattivo disabilitati, password svuotate dopo accesso riuscito o cambio di modalità. Le password nuove hanno metadati separati. Il link esclusivo Corsista non mostra più i selettori di accesso amministrativo. Non si modifica l’autenticazione Supabase. Chrome/Android può comunque proporre il salvataggio: nessuna garanzia di soppressione degli avvisi.
 
-Elenco dettagliato: docs/ELENCO_FILE.txt
-Guida installazione: docs/INSTALLAZIONE_PASSO_PASSO.md
+INSTALLAZIONE
+1. Conservare il backup 2.2.11. Terminare le prove in corso prima del deploy.
+2. Estrarre lo ZIP e sostituire gli 11 file nei rispettivi percorsi, in un commit.
+3. Attendere la pubblicazione GitHub Pages; chiudere e riaprire l'app, aggiornare se necessario. Controllare il titolo della pagina 2.3.1 (il footer personalizzato può ancora indicare una release precedente).
+4. Verificare accesso amministratore e corsista, inclusi accessi ripetuti; poi collaudare con corsista di prova: 50–100 domande Mantrailing, V/F, limite correzioni 0 e 10 su prove distinte, timer, esito, pratica e tre PDF. Verificare menu dei ruoli, paginazione, filtri e archivio documenti.
+5. In caso di problema, ripristinare dal backup gli stessi 11 file della 2.2.11. Nessun rollback SQL.
 
-FILE IN QUESTO ZIP:
-AGGIUNGERE: .github/workflows/check-frontend.yml
-SOSTITUIRE: README.md
-SOSTITUIRE: assets/css/app.css
-SOSTITUIRE: assets/js/app.js
-SOSTITUIRE: docs/ELENCO_FILE.txt
-SOSTITUIRE: docs/INSTALLAZIONE_PASSO_PASSO.md
-AGGIUNGERE: docs/TEST_REPORT_2_2_2.md
-AGGIUNGERE: docs/sql-applied/20261120_2_2_1_GIA_APPLICATO_NON_RIESEGUIRE.sql
-SOSTITUIRE: index.html
-SOSTITUIRE: service-worker.js
-SOSTITUIRE: src/js/01-core.js
-SOSTITUIRE: src/js/03-pdf.js
-SOSTITUIRE: src/js/04-management.js
-SOSTITUIRE: src/js/05-question-bank.js
-SOSTITUIRE: src/js/06-users-events.js
-SOSTITUIRE: supabase/functions/manage-exam-access/index.ts
-SOSTITUIRE: tests/check_frontend.py
-AGGIUNGERE: tests/k9_regressions.mjs
+NON ESEGUIRE SQL. NON CAMBIARE EDGE FUNCTION. NESSUNA ELIMINAZIONE OBBLIGATORIA.
+File da sostituire:
+index.html
+service-worker.js
+assets/css/app.css
+assets/js/app.js
+src/js/01-core.js
+src/js/03-pdf.js
+src/js/04-management.js
+src/js/05-question-bank.js
+src/js/06-users-events.js
+README.md
+LEGGIMI_PRIMA.txt
+
+PULIZIA OPZIONALE, SOLO DOPO COLLAUDO E BACKUP
+Le 17 copie SQL qui elencate sono identiche byte per byte alle rispettive migrazioni, che vanno conservate. Non sono necessarie al frontend. Rimuovere eventualmente SOLO il percorso a sinistra, non quello a destra. Non eseguire questi SQL. La pulizia non accelera l'app e non rimuove dati dal database.
+supabase/aggiornamento_1_26_motore_esame.sql  | CONSERVARE: supabase/migrations/20260808_release_1_26_exam_engine.sql
+supabase/aggiornamento_1_31_esito_pratica_manuale.sql  | CONSERVARE: supabase/migrations/20260808_release_1_31_esito_pratica_manuale.sql
+supabase/aggiornamento_1_33_componenti_progressive.sql  | CONSERVARE: supabase/migrations/20260808_release_1_33_componenti_progressive.sql
+supabase/aggiornamento_1_44_registro_documenti.sql  | CONSERVARE: supabase/migrations/20260809_release_1_44_registro_documenti.sql
+supabase/aggiornamento_1_45_associazione_documenti.sql  | CONSERVARE: supabase/migrations/20260809_release_1_45_associazione_documenti.sql
+supabase/aggiornamento_1_48_archivio_rpc.sql  | CONSERVARE: supabase/migrations/20260809_release_1_48_archivio_rpc.sql
+supabase/aggiornamento_1_51_ruoli_permessi.sql  | CONSERVARE: supabase/migrations/20260809_release_1_51_ruoli_permessi.sql
+supabase/aggiornamento_1_52_fix_ruoli_permessi.sql  | CONSERVARE: supabase/migrations/20260809_release_1_52_fix_ruoli_permessi.sql
+supabase/aggiornamento_1_55_controlli_ruoli.sql  | CONSERVARE: supabase/migrations/20260809_release_1_55_controlli_ruoli.sql
+supabase/aggiornamento_1_61_archiviazione_eliminazione_utenti.sql  | CONSERVARE: supabase/migrations/20260810_release_1_61_user_archive_delete.sql
+supabase/aggiornamento_1_61_archiviazione_sessioni.sql  | CONSERVARE: supabase/migrations/20260810_release_1_61_session_archive.sql
+supabase/aggiornamento_1_61_audit_integrita.sql  | CONSERVARE: supabase/migrations/20260810_release_1_61_audit_integrita.sql
+supabase/aggiornamento_1_61_foto_profilo.sql  | CONSERVARE: supabase/migrations/20260810_release_1_61_profile_photos.sql
+supabase/aggiornamento_1_62_hrdd_300_definitive.sql  | CONSERVARE: supabase/migrations/20260811_release_1_62_hrdd_300.sql
+supabase/aggiornamento_1_63_report_completo_corsista.sql  | CONSERVARE: supabase/migrations/20260811_release_1_63_report_completo_corsista.sql
+supabase/aggiornamento_1_66_consolidamento.sql  | CONSERVARE: supabase/migrations/20260812_release_1_66_consolidamento.sql
+supabase/aggiornamento_1_70_1_fix_anagrafica_corsista.sql  | CONSERVARE: supabase/migrations/20260813_release_1_70_1_fix_anagrafica_corsista.sql
+
+SICUREZZA
+Le migrazioni e altri materiali storici possono contenere risposte degli esami. Non pubblicare nuovi CSV/SQL privati. La rimozione dei file dal ramo attuale non rimuove le copie nella cronologia Git; un eventuale intervento su cronologia e pubblicazione va pianificato separatamente. Questo aggiornamento non risolve tale esposizione preesistente.
+
+TEST E LIMITI
+Test originali: sintassi JS, coerenza bundle, ID HTML, CSV, famiglie, permessi statici, esito finale: superati.
+Chromium con HTML/CSS/JS locali e dati simulati: menu 320/360/390/768/1280 px, pagine da 20 con 53 esami, filtro/ricerca globale, apertura scheda dalla pagina 3, editor V/F e caricamento differito jsPDF con simulazione CDN: superati.
+2.3.1: Chromium, autenticazione simulata staff/corsista (esito positivo e negativo), invio con Enter, disabilitazione campi inattivi, svuotamento password e modalità link esclusivo Corsista: superati. Nessun collaudo dei prompt nativi del password manager Android.
+Nessuna prova su Supabase reale, nessun PDF reale generato nella sessione di test. La velocità di rete non è stata misurata. Il caricamento delle dipendenze essenziali all'accesso resta invariato per conservare affidabilità e permessi.
